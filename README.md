@@ -4,6 +4,13 @@ One app for Resident Welfare Associations: **dues & receipts, flat registry, com
 
 Built from `idea.pdf`. Phase 1 (this repo) covers the RWA + occupant core. See `ROADMAP.md` for the full phased plan.
 
+## 🌐 Live
+
+- **https://instarwa.vercel.app** (production, Vercel Hobby free)
+- Dashboard demo: https://instarwa.vercel.app/dashboard
+- Supabase project: `instarwa` (ref `oafhisnvshfsofaefhlr`, region Mumbai `ap-south-1`, free plan) — migration `001_rwa_core.sql` applied (9 tables + RLS)
+- Env vars are set both locally (`.env.local`, gitignored — DB password noted inside) and on the Vercel project
+
 ## Run it (₹0)
 
 ```bash
@@ -13,20 +20,21 @@ npm run dev        # http://localhost:3000
 
 No backend needed — **Demo Mode** stores data in the browser (`localStorage`) with sample society *Green Valley Heights*. Reset anytime from the sidebar.
 
-## Deploy free on Vercel
+## Deployments (already done — for reference)
 
 1. Push this repo to GitHub (free).
 2. vercel.com → **Add New → Project** → import repo → **Deploy**. No settings needed.
 3. Share the `*.vercel.app` link with your RWA. Done — ₹0/month.
 
-## Connect free Supabase (when ready)
+> **Tip:** install the Vercel GitHub integration on the repo so every push to `main` auto-deploys. (This deployment was pushed via the API as a direct file upload.)
+
+## Supabase (already connected — for reference)
 
 1. supabase.com → **New project** → region **Mumbai (ap-south-1)** → free plan.
 2. **SQL Editor** → paste `supabase/migrations/001_rwa_core.sql` → **Run**.
-3. **Settings → API** → copy Project URL + anon key.
-4. Create `.env.local` (see `.env.example`), restart, redeploy.
+3. **Settings → API** → copy Project URL + anon key into `.env.local` (see `.env.example`).
 
-> Until then the app stays in Demo Mode — nothing breaks, nothing costs.
+> The UI currently runs on Demo Mode (`localStorage`) so it works even offline; wiring live writes to Supabase is Phase 2 — nothing costs until then.
 
 ## Free-stack rules
 
