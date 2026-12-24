@@ -7,9 +7,10 @@ Built from `idea.pdf`. Phase 1 (this repo) covers the RWA + occupant core. See `
 ## 🌐 Live
 
 - **https://instarwa.vercel.app** (production, Vercel Hobby free)
-- Dashboard demo: https://instarwa.vercel.app/dashboard
-- Supabase project: `instarwa` (ref `oafhisnvshfsofaefhlr`, region Mumbai `ap-south-1`, free plan) — migration `001_rwa_core.sql` applied (9 tables + RLS)
+- Dashboard (live data): https://instarwa.vercel.app/dashboard
+- Supabase project: `instarwa` (ref `oafhisnvshfsofaefhlr`, region Mumbai `ap-south-1`, free plan) — migration `001_rwa_core.sql` applied (9 tables + RLS) and seeded with the sample society
 - Env vars are set both locally (`.env.local`, gitignored — DB password noted inside) and on the Vercel project
+- **Phase 2 is live:** every phone that opens the dashboard reads/writes the same Supabase rows (demo seed *Green Valley Heights*), the UI is mobile-first (bottom nav + safe-area), and Reports (summary cards on phones, full tables on desktop ≥821px, print/PDF) sit under **More → Reports**
 
 ## Run it (₹0)
 
@@ -34,7 +35,7 @@ No backend needed — **Demo Mode** stores data in the browser (`localStorage`) 
 2. **SQL Editor** → paste `supabase/migrations/001_rwa_core.sql` → **Run**.
 3. **Settings → API** → copy Project URL + anon key into `.env.local` (see `.env.example`).
 
-> The UI currently runs on Demo Mode (`localStorage`) so it works even offline; wiring live writes to Supabase is Phase 2 — nothing costs until then.
+> **Phase 2 (done):** the dashboard loads and saves through Supabase (`lib/db.js`) — data is shared across phones. If Supabase is unreachable it falls back to local Demo Mode automatically, and the badge at the top tells you which mode you are in. `node scripts/seed-sql.mjs` prints the INSERT statements that seed a fresh project (ids must match the app's seed).
 
 ## Free-stack rules
 

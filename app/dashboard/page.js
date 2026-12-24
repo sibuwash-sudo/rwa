@@ -1,8 +1,10 @@
 "use client";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { COMPLAINT_CATEGORIES, FLAT_STATUSES, flatLabel, inr, loadState, resetState, saveState, uid } from "../../lib/store";
+import { COMPLAINT_CATEGORIES, FLAT_STATUSES, flatLabel, inr, loadState, uid } from "../../lib/store";
+import { loadAll, persist, reset } from "../../lib/db";
+import { isSupabaseConfigured } from "../../lib/supabase";
 
 const TABS = [
   ["home", "📊 Dashboard"],
@@ -12,6 +14,21 @@ const TABS = [
   ["notices", "📢 Notices"],
   ["parking", "🚗 Parking"],
   ["roster", "📋 Roster & Workers"],
+  ["reports", "📈 Reports"],
+  ["roadmap", "🗺️ Roadmap"],
+];
+
+const PRIMARY_NAV = [
+  ["home", "🏠", "Home"],
+  ["flats", "🏢", "Flats"],
+  ["dues", "💰", "Dues"],
+  ["complaints", "🛠️", "Fix"],
+];
+const MORE_ITEMS = [
+  ["notices", "📢 Notices & updates"],
+  ["parking", "🚗 Parking passes"],
+  ["roster", "📋 Roster & workers"],
+  ["reports", "📈 Reports"],
   ["roadmap", "🗺️ Roadmap"],
 ];
 
@@ -28,13 +45,26 @@ function DashboardInner() {
   const [role, setRole] = useState(sp.get("role") || "admin");
   const [tab, setTab] = useState("home");
   const [state, setState] = useState(null);
+  const [mode, setMode] = useState("demo");
+  const [more, setMore] = useState(false);
   const [showForm, setShowForm] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [pass, setPass] = useState(null);
   const [filter, setFilter] = useState("");
+  const loadedRef = useRef(false);
 
-  useEffect(() => { setState(loadState()); }, []);
-  useEffect(() => { if (state) saveState(state); }, [state]);
+  useEffect(() => {
+    let alive = true;
+    loadAll()
+      .then(({ state: s, mode: m }) => { if (!alive) return; setMode(m); setState(s); })
+      .catch(() => { if (alive) setState(loadState()); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => {
+    if (!state) return;
+    if (!loadedRef.current) { loadedRef.current = true; return; } // first paint: data already in the DB
+    persist(state);
+  }, [state]);
   useEffect(() => {
     const h = window.location.hash.replace("#", "");
     if (h) setTab(h);
@@ -48,6 +78,7 @@ function DashboardInner() {
 
   if (!state) return <p style={{ padding: 30 }}>Loading…</p>;
 
+  const live = mode === "live";
   const flats = state.flats;
   const dues = state.dues;
   const complaints = state.complaints;
@@ -58,6 +89,21 @@ function DashboardInner() {
   const openComplaints = complaints.filter((c) => c.status !== "resolved");
 
   const upd = (fn) => setState((s) => fn(JSON.parse(JSON.stringify(s))));
+
+  const go = (id) => {
+    setTab(id);
+    setShowForm(null);
+    setMore(false);
+    window.history.replaceState(null, "", `#${id}`);
+  };
+
+  const doReset = async () => {
+    const { state: s, mode: m } = await reset();
+    setMode(m);
+    setState(s);
+    setMore(false);
+    setShowForm(null);
+  };
 
   const waLink = (phone, text) => `https://wa.me/91${String(phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
 
@@ -70,20 +116,55 @@ function DashboardInner() {
     ["Open complaints", openComplaints.length],
   ];
 
+  /* ---- report numbers ---- */
+  const monthly = {};
+  dues.forEach((d) => {
+    const m = (d.dueDate || "").slice(0, 7) || "—";
+    if (!monthly[m]) monthly[m] = { collected: 0, pending: 0, n: 0 };
+    monthly[m].n++;
+    if (d.status === "paid") monthly[m].collected += Number(d.amount);
+    else monthly[m].pending += Number(d.amount);
+  });
+  const byFlat = flats
+    .map((f) => {
+      const ds = dues.filter((d) => d.flatId === f.id);
+      return {
+        f,
+        n: ds.length,
+        paid: ds.filter((d) => d.status === "paid").reduce((a, d) => a + Number(d.amount), 0),
+        pending: ds.filter((d) => d.status === "pending").reduce((a, d) => a + Number(d.amount), 0),
+      };
+    })
+    .filter((x) => x.n > 0);
+  const occ = { occupied: 0, vacant_handed: 0, vacant_booked: 0, vacant_open: 0 };
+  flats.forEach((f) => { occ[f.status] = (occ[f.status] || 0) + 1; });
+  const byCat = {};
+  complaints.forEach((c) => {
+    if (!byCat[c.category]) byCat[c.category] = { total: 0, resolved: 0, open: 0, rSum: 0, rN: 0 };
+    const b = byCat[c.category];
+    b.total++;
+    if (c.status === "resolved") b.resolved++;
+    else b.open++;
+    if (Number(c.rating) > 0) { b.rSum += Number(c.rating); b.rN++; }
+  });
+  const rated = complaints.filter((c) => Number(c.rating) > 0);
+  const avgRating = rated.length ? (rated.reduce((a, c) => a + Number(c.rating), 0) / rated.length).toFixed(1) : "—";
+  const occPct = flats.length ? Math.round((occ.occupied / flats.length) * 100) : 0;
+
   return (
     <div className="layout">
       <aside className="side">
         <h2>⚡ InstaRWA</h2>
         <p className="sub">{state.society.name} · {state.society.city}</p>
         {TABS.map(([id, label]) => (
-          <button key={id} className={`navbtn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setShowForm(null); window.history.replaceState(null, "", `#${id}`); }}>{label}</button>
+          <button key={id} className={`navbtn ${tab === id ? "active" : ""}`} onClick={() => go(id)}>{label}</button>
         ))}
         <div style={{ marginTop: 18, padding: "0 8px" }}>
           <label style={{ color: "#d9efe6" }}>Viewing as</label>
           <select value={role} onChange={(e) => setRole(e.target.value)}>
             {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <button className="btn small ghost" style={{ marginTop: 10, width: "100%" }} onClick={() => { resetState(); setState(loadState()); }}>↺ Reset demo data</button>
+          <button className="btn small ghost" style={{ marginTop: 10, width: "100%" }} onClick={doReset}>↺ Reset data</button>
           <Link href="/" style={{ color: "#d9efe6", fontSize: 13, display: "block", marginTop: 10 }}>← Back to home</Link>
         </div>
       </aside>
@@ -91,10 +172,19 @@ function DashboardInner() {
       <main className="main">
         <div className="topbar">
           <h1>{TABS.find((t) => t[0] === tab)?.[1]}</h1>
-          <span className="badge info">FREE DEMO MODE · data stays in this browser</span>
+          <div className="row">
+            <span className={`badge ${live ? "ok" : "info"}`}>{live ? "LIVE · shared via Supabase" : "FREE DEMO MODE · this browser only"}</span>
+            <select className="role-mobile" value={role} onChange={(e) => setRole(e.target.value)}>
+              {ROLES.map(([v, l]) => <option key={v} value={v}>👤 {l}</option>)}
+            </select>
+          </div>
         </div>
         <div className="demo-banner">
-          <b>₹0 launch:</b> This demo runs without any server. When you connect the free Supabase project (see README), data becomes shared across phones. Nothing here costs money yet.
+          {live ? (
+            <><b>Live data:</b> This device reads & writes the free Supabase database — everyone with this link sees the same society data, on any phone. Nothing here costs money.</>
+          ) : (
+            <><b>₹0 launch:</b> Demo runs in this browser only (no server needed). Connect the free Supabase project (see README) to share data across phones.</>
+          )}
         </div>
 
         {tab === "home" && (
@@ -139,7 +229,7 @@ function DashboardInner() {
               <form className="card" style={{ marginBottom: 14 }} onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.target);
-                const flat = { id: uid("f"), block: fd.get("block"), no: fd.get("no"), owner: fd.get("owner"), ownerPhone: fd.get("ownerPhone"), tenant: fd.get("tenant") || "", tenantPhone: fd.get("tenantPhone") || "", status: fd.get("status"), listing: fd.get("listing"), rent: Number(fd.get("rent") || 0), salePrice: Number(fd.get("salePrice") || 0) };
+                const flat = { id: uid(), block: fd.get("block"), no: fd.get("no"), owner: fd.get("owner"), ownerPhone: fd.get("ownerPhone"), tenant: fd.get("tenant") || "", tenantPhone: fd.get("tenantPhone") || "", status: fd.get("status"), listing: fd.get("listing"), rent: Number(fd.get("rent") || 0), salePrice: Number(fd.get("salePrice") || 0) };
                 upd((s) => { s.flats.push(flat); return s; });
                 setShowForm(null);
               }}>
@@ -152,25 +242,25 @@ function DashboardInner() {
                   <div><label>Tenant phone</label><input name="tenantPhone" /></div>
                   <div><label>Status</label><select name="status">{FLAT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
                   <div><label>Listing</label><select name="listing"><option value="none">Not listed</option><option value="rent">For rent</option><option value="sale">For sale</option></select></div>
-                  <div><label>Rent ₹/month</label><input name="rent" type="number" /></div>
-                  <div><label>Sale price ₹</label><input name="salePrice" type="number" /></div>
+                  <div><label>Rent ₹/month</label><input name="rent" type="number" inputMode="numeric" /></div>
+                  <div><label>Sale price ₹</label><input name="salePrice" type="number" inputMode="numeric" /></div>
                 </div>
                 <button className="btn" style={{ marginTop: 12 }}>Save flat</button>
               </form>
             )}
             <div className="card" style={{ overflowX: "auto" }}>
-              <table>
+              <table className="tbl-cards">
                 <thead><tr><th>Flat</th><th>Owner</th><th>Tenant</th><th>Status</th><th>Listing</th><th>Rent / Sale</th><th></th></tr></thead>
                 <tbody>
                   {flats.filter((f) => JSON.stringify(f).toLowerCase().includes(filter.toLowerCase())).map((f) => (
                     <tr key={f.id}>
-                      <td><b>{flatLabel(f)}</b></td>
-                      <td>{f.owner}<br /><span className="muted">{f.ownerPhone}</span></td>
-                      <td>{f.tenant || "—"}<br /><span className="muted">{f.tenantPhone || ""}</span></td>
-                      <td>{statusBadge(f.status)}</td>
-                      <td>{f.listing === "rent" ? <span className="badge info">For rent</span> : f.listing === "sale" ? <span className="badge warn">For sale</span> : "—"}</td>
-                      <td>{f.rent ? inr(f.rent) + "/mo" : f.salePrice ? inr(f.salePrice) : "—"}</td>
-                      <td><button className="btn small danger" onClick={() => upd((s) => { s.flats = s.flats.filter((x) => x.id !== f.id); return s; })}>Remove</button></td>
+                      <td data-label="Flat"><b>{flatLabel(f)}</b></td>
+                      <td data-label="Owner">{f.owner}<br /><span className="muted">{f.ownerPhone}</span></td>
+                      <td data-label="Tenant">{f.tenant || "—"}<br /><span className="muted">{f.tenantPhone || ""}</span></td>
+                      <td data-label="Status">{statusBadge(f.status)}</td>
+                      <td data-label="Listing">{f.listing === "rent" ? <span className="badge info">For rent</span> : f.listing === "sale" ? <span className="badge warn">For sale</span> : "—"}</td>
+                      <td data-label="Rent / Sale">{f.rent ? inr(f.rent) + "/mo" : f.salePrice ? inr(f.salePrice) : "—"}</td>
+                      <td data-label=""><button className="btn small danger" onClick={() => upd((s) => { s.flats = s.flats.filter((x) => x.id !== f.id); return s; })}>Remove</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -189,31 +279,31 @@ function DashboardInner() {
               <form className="card" style={{ marginBottom: 14 }} onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.target);
-                upd((s) => { s.dues.push({ id: uid("d"), flatId: fd.get("flatId"), amount: Number(fd.get("amount")), dueDate: fd.get("dueDate"), paidDate: "", status: "pending", mode: "", receiptNo: "" }); return s; });
+                upd((s) => { s.dues.push({ id: uid(), flatId: fd.get("flatId"), amount: Number(fd.get("amount")), dueDate: fd.get("dueDate"), paidDate: "", status: "pending", mode: "", receiptNo: "" }); return s; });
                 setShowForm(null);
               }}>
                 <div className="form-grid">
                   <div><label>Flat</label><select name="flatId">{flats.map((f) => <option key={f.id} value={f.id}>{flatLabel(f)} — {f.owner}</option>)}</select></div>
-                  <div><label>Amount ₹</label><input name="amount" type="number" required defaultValue={2500} /></div>
+                  <div><label>Amount ₹</label><input name="amount" type="number" inputMode="numeric" required defaultValue={2500} /></div>
                   <div><label>Due date</label><input name="dueDate" type="date" required defaultValue="2026-12-05" /></div>
                 </div>
                 <button className="btn" style={{ marginTop: 12 }}>Save dues</button>
               </form>
             )}
             <div className="card" style={{ overflowX: "auto" }}>
-              <table>
+              <table className="tbl-cards">
                 <thead><tr><th>Flat</th><th>Amount</th><th>Due</th><th>Status</th><th>Receipt</th><th>Actions</th></tr></thead>
                 <tbody>
                   {dues.map((d) => {
                     const f = flatById[d.flatId];
                     return (
                       <tr key={d.id}>
-                        <td><b>{flatLabel(f)}</b><br /><span className="muted">{f?.owner}</span></td>
-                        <td>{inr(d.amount)}</td>
-                        <td>{d.dueDate}</td>
-                        <td>{d.status === "paid" ? <span className="badge ok">Paid · {d.mode}</span> : <span className="badge danger">Pending</span>}</td>
-                        <td>{d.receiptNo || "—"}</td>
-                        <td>
+                        <td data-label="Flat"><b>{flatLabel(f)}</b><br /><span className="muted">{f?.owner}</span></td>
+                        <td data-label="Amount">{inr(d.amount)}</td>
+                        <td data-label="Due">{d.dueDate}</td>
+                        <td data-label="Status">{d.status === "paid" ? <span className="badge ok">Paid · {d.mode}</span> : <span className="badge danger">Pending</span>}</td>
+                        <td data-label="Receipt">{d.receiptNo || "—"}</td>
+                        <td data-label="Actions">
                           <div className="row">
                             {d.status === "pending" && (
                               <>
@@ -254,7 +344,7 @@ function DashboardInner() {
               <form className="card" style={{ marginBottom: 14 }} onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.target);
-                upd((s) => { s.complaints.unshift({ id: uid("c"), flatId: fd.get("flatId"), category: fd.get("category"), title: fd.get("title"), desc: fd.get("desc"), status: "open", assignedTo: "", rating: 0, created: new Date().toISOString().slice(0, 10) }); return s; });
+                upd((s) => { s.complaints.unshift({ id: uid(), flatId: fd.get("flatId"), category: fd.get("category"), title: fd.get("title"), desc: fd.get("desc"), status: "open", assignedTo: "", rating: 0, created: new Date().toISOString().slice(0, 10) }); return s; });
                 setShowForm(null);
               }}>
                 <div className="form-grid">
@@ -302,7 +392,7 @@ function DashboardInner() {
               <form className="card" style={{ marginBottom: 14 }} onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.target);
-                upd((s) => { s.notices.unshift({ id: uid("n"), title: fd.get("title"), body: fd.get("body"), type: fd.get("type"), date: new Date().toISOString().slice(0, 10) }); return s; });
+                upd((s) => { s.notices.unshift({ id: uid(), title: fd.get("title"), body: fd.get("body"), type: fd.get("type"), date: new Date().toISOString().slice(0, 10) }); return s; });
                 setShowForm(null);
               }}>
                 <div className="form-grid">
@@ -329,7 +419,7 @@ function DashboardInner() {
               <form className="card" style={{ marginBottom: 14 }} onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.target);
-                upd((s) => { s.parking.push({ id: uid("p"), flatId: fd.get("flatId"), vehicle: fd.get("vehicle"), type: fd.get("type"), validTo: fd.get("validTo"), passNo: `PARK/${String(s.parking.length + 1).padStart(3, "0")}` }); return s; });
+                upd((s) => { s.parking.push({ id: uid(), flatId: fd.get("flatId"), vehicle: fd.get("vehicle"), type: fd.get("type"), validTo: fd.get("validTo"), passNo: `PARK/${String(s.parking.length + 1).padStart(3, "0")}` }); return s; });
                 setShowForm(null);
               }}>
                 <div className="form-grid">
@@ -342,8 +432,8 @@ function DashboardInner() {
               </form>
             )}
             <div className="card" style={{ overflowX: "auto" }}>
-              <table><thead><tr><th>Pass</th><th>Flat</th><th>Vehicle</th><th>Valid till</th><th></th></tr></thead>
-                <tbody>{state.parking.map((p) => <tr key={p.id}><td><b>{p.passNo}</b></td><td>{flatLabel(flatById[p.flatId])}</td><td>{p.vehicle} ({p.type})</td><td>{p.validTo}</td><td><button className="btn small ghost" onClick={() => setPass({ p, f: flatById[p.flatId] })}>View pass</button></td></tr>)}</tbody>
+              <table className="tbl-cards"><thead><tr><th>Pass</th><th>Flat</th><th>Vehicle</th><th>Valid till</th><th></th></tr></thead>
+                <tbody>{state.parking.map((p) => <tr key={p.id}><td data-label="Pass"><b>{p.passNo}</b></td><td data-label="Flat">{flatLabel(flatById[p.flatId])}</td><td data-label="Vehicle">{p.vehicle} ({p.type})</td><td data-label="Valid till">{p.validTo}</td><td data-label=""><button className="btn small ghost" onClick={() => setPass({ p, f: flatById[p.flatId] })}>View pass</button></td></tr>)}</tbody>
               </table>
             </div>
             {pass && (
@@ -370,11 +460,11 @@ function DashboardInner() {
               <form className="row" style={{ marginTop: 12 }} onSubmit={(e) => {
                 e.preventDefault();
                 const fd = new FormData(e.target);
-                upd((s) => { s.workers.push({ id: uid("w"), name: fd.get("name"), phone: fd.get("phone"), skill: fd.get("skill"), rating: 0, jobs: 0 }); return s; });
+                upd((s) => { s.workers.push({ id: uid(), name: fd.get("name"), phone: fd.get("phone"), skill: fd.get("skill"), rating: 0, jobs: 0 }); return s; });
                 e.target.reset();
               }}>
                 <input name="name" required placeholder="Worker name" style={{ maxWidth: 170 }} />
-                <input name="phone" required placeholder="Phone" style={{ maxWidth: 130 }} />
+                <input name="phone" required placeholder="Phone" inputMode="tel" style={{ maxWidth: 130 }} />
                 <input name="skill" required placeholder="Skill (Plumber…)" style={{ maxWidth: 170 }} />
                 <button className="btn small">+ Add</button>
               </form>
@@ -382,22 +472,156 @@ function DashboardInner() {
           </div>
         )}
 
+        {tab === "reports" && (
+          <>
+            <div className="grid stats">
+              <div className="card stat"><b>{inr(collected)}</b><span>Collected (all time)</span></div>
+              <div className="card stat"><b>{inr(outstanding)}</b><span>Outstanding</span></div>
+              <div className="card stat"><b>{occPct}%</b><span>Occupancy</span></div>
+              <div className="card stat"><b>{occ.occupied}/{flats.length}</b><span>Occupied flats</span></div>
+              <div className="card stat"><b>{openComplaints.length}</b><span>Open complaints</span></div>
+              <div className="card stat"><b>{avgRating}</b><span>Avg complaint rating ★</span></div>
+            </div>
+
+            <div className="card report-mobile-note" style={{ marginTop: 14 }}>
+              📊 <b>Built for big screens:</b> full report tables — monthly collection, dues by flat, occupancy breakdown and complaints by category — are shown on laptops &amp; desktops (and print nicely to PDF from there). Open this link on a computer for the complete view; the summary cards above cover the key numbers on mobile.
+            </div>
+
+            <div className="report-full">
+              <div className="toolbar" style={{ marginTop: 14 }}>
+                <p className="muted" style={{ margin: 0 }}>Reports · {state.society.name} — monthly / quarterly view</p>
+                <button className="btn" onClick={() => window.print()}>🖨️ Print / Save PDF</button>
+              </div>
+
+              <div className="card" style={{ marginBottom: 14, overflowX: "auto" }}>
+                <h3 style={{ marginTop: 0 }}>📅 Monthly dues collection</h3>
+                {Object.keys(monthly).length === 0 && <p className="muted">No dues recorded yet.</p>}
+                {Object.keys(monthly).length > 0 && (
+                  <table className="tbl-cards">
+                    <thead><tr><th>Month</th><th>Collected</th><th>Pending</th><th>Entries</th></tr></thead>
+                    <tbody>
+                      {Object.entries(monthly).sort().map(([m, v]) => (
+                        <tr key={m}>
+                          <td data-label="Month"><b>{m}</b></td>
+                          <td data-label="Collected">{inr(v.collected)}</td>
+                          <td data-label="Pending">{inr(v.pending)}</td>
+                          <td data-label="Entries">{v.n}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div className="card" style={{ marginBottom: 14, overflowX: "auto" }}>
+                <h3 style={{ marginTop: 0 }}>🏠 Dues by flat</h3>
+                {byFlat.length === 0 && <p className="muted">No dues recorded yet.</p>}
+                {byFlat.length > 0 && (
+                  <table className="tbl-cards">
+                    <thead><tr><th>Flat</th><th>Owner</th><th>Paid</th><th>Pending</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {byFlat.map(({ f, paid: p, pending: pe }) => (
+                        <tr key={f.id}>
+                          <td data-label="Flat"><b>{flatLabel(f)}</b></td>
+                          <td data-label="Owner">{f.owner}</td>
+                          <td data-label="Paid">{inr(p)}</td>
+                          <td data-label="Pending">{inr(pe)}</td>
+                          <td data-label="Status">{pe > 0 ? <span className="badge danger">Due</span> : <span className="badge ok">Clear</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
+                <div className="card">
+                  <h3 style={{ marginTop: 0 }}>🏢 Occupancy breakdown</h3>
+                  <table className="tbl-cards">
+                    <thead><tr><th>Status</th><th>Flats</th><th>Share</th></tr></thead>
+                    <tbody>
+                      {Object.entries(occ).map(([k, v]) => (
+                        <tr key={k}>
+                          <td data-label="Status">{statusBadge(k)}</td>
+                          <td data-label="Flats">{v}</td>
+                          <td data-label="Share">
+                            <span style={{ display: "inline-block", width: 90, height: 8, background: "var(--line)", borderRadius: 6, verticalAlign: "middle", marginRight: 8 }}>
+                              <span style={{ display: "block", width: `${flats.length ? (v / flats.length) * 100 : 0}%`, height: 8, background: "var(--brand)", borderRadius: 6 }} />
+                            </span>
+                            {flats.length ? Math.round((v / flats.length) * 100) : 0}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="card">
+                  <h3 style={{ marginTop: 0 }}>🛠️ Complaints by category</h3>
+                  {Object.keys(byCat).length === 0 && <p className="muted">No complaints yet.</p>}
+                  {Object.keys(byCat).length > 0 && (
+                    <table className="tbl-cards">
+                      <thead><tr><th>Category</th><th>Total</th><th>Resolved</th><th>Open</th><th>Avg ★</th></tr></thead>
+                      <tbody>
+                        {Object.entries(byCat).map(([k, b]) => (
+                          <tr key={k}>
+                            <td data-label="Category"><b>{k}</b></td>
+                            <td data-label="Total">{b.total}</td>
+                            <td data-label="Resolved">{b.resolved}</td>
+                            <td data-label="Open">{b.open}</td>
+                            <td data-label="Avg ★">{b.rN ? (b.rSum / b.rN).toFixed(1) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
         {tab === "roadmap" && (
           <div className="card">
             <h3 style={{ marginTop: 0 }}>🗺️ Your PDF idea → phased plan (all free to start)</h3>
-            <table>
+            <table className="tbl-cards">
               <thead><tr><th>Phase</th><th>Features from your idea</th><th>Free tools</th></tr></thead>
               <tbody>
-                <tr><td><span className="badge ok">Phase 1 · NOW</span></td><td>RWA dues + receipts + reminders · Flat registry (all 3 vacant types) · Complaints · Notices · Parking · Roster · Worker ratings</td><td>Vercel + Supabase free, WhatsApp links, browser print</td></tr>
-                <tr><td><span className="badge info">Phase 2</span></td><td>Owner: rent collection, tenant verification docs, monthly reports, bills, suggestion box, services list</td><td>Supabase Storage free (docs), Razorpay free till ₹… (UPI), Google Sheets export</td></tr>
-                <tr><td><span className="badge info">Phase 3</span></td><td>Tenant: rent a flat, guest management, security deposit, anonymous group chat, gig leads, grocery discounts</td><td>Supabase Realtime free, Cloudflare R2 free tier</td></tr>
-                <tr><td><span className="badge warn">Phase 4</span></td><td>Dealers, flat managers, service providers, virtual cybercafe + home delivery, anonymous calls, GPS camera</td><td>Twilio/Vonage free trials → paid only after revenue</td></tr>
+                <tr><td data-label="Phase"><span className="badge ok">Phase 1 · DONE</span></td><td data-label="Features">RWA dues + receipts + reminders · Flat registry (all 3 vacant types) · Complaints · Notices · Parking · Roster · Worker ratings</td><td data-label="Tools">Vercel + Supabase free, WhatsApp links, browser print</td></tr>
+                <tr><td data-label="Phase"><span className="badge info">Phase 2 · NOW</span></td><td data-label="Features">Live shared data on every phone · Mobile-first app shell · Reports (monthly/quarterly) on desktop · Print to PDF</td><td data-label="Tools">Supabase free (Mumbai), Vercel free</td></tr>
+                <tr><td data-label="Phase"><span className="badge info">Phase 3</span></td><td data-label="Features">Owner: rent collection, tenant verification docs, bills, suggestion box · Tenant: guest mgmt, security deposit, anonymous chat</td><td data-label="Tools">Supabase Storage free, Supabase Realtime free, Razorpay (after revenue)</td></tr>
+                <tr><td data-label="Phase"><span className="badge warn">Phase 4</span></td><td data-label="Features">Dealers, flat managers, service providers, virtual cybercafe + home delivery, anonymous calls, GPS camera</td><td data-label="Tools">Twilio/Vonage free trials → paid only after revenue</td></tr>
               </tbody>
             </table>
             <p className="muted">Rule: <b>no feature goes paid until it earns money.</b> Each phase is one free-tier upgrade at a time.</p>
           </div>
         )}
       </main>
+
+      {/* Mobile bottom navigation */}
+      <nav className="bottomnav no-print">
+        {PRIMARY_NAV.map(([id, ico, label]) => (
+          <button key={id} className={tab === id ? "active" : ""} onClick={() => go(id)}>
+            <span className="ico">{ico}</span>{label}
+          </button>
+        ))}
+        <button className={MORE_ITEMS.some((m) => m[0] === tab) ? "active" : ""} onClick={() => setMore(true)}>
+          <span className="ico">⋯</span>More
+        </button>
+      </nav>
+
+      {more && (
+        <div className="sheet-backdrop open no-print" onClick={() => setMore(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <b style={{ display: "block", marginBottom: 10, fontSize: 15 }}>More</b>
+            {MORE_ITEMS.map(([id, label]) => (
+              <button key={id} onClick={() => go(id)}>{label}</button>
+            ))}
+            <div style={{ borderTop: "1px solid var(--line)", margin: "10px 0" }} />
+            <button onClick={doReset}>↺ Reset data</button>
+            <Link href="/" style={{ display: "block", textAlign: "center", padding: 12, fontSize: 15 }}>← Back to home</Link>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
