@@ -37,6 +37,17 @@ function AppGate() {
   }, []);
   if (state.loading) return <div className="empty" style={{ margin: 40 }}>Checking your sign-in…</div>;
   if (state.error) return <div className="error" style={{ margin: 40 }}>⚠️ {state.error}</div>;
+  if (state.me.user.role === "pending") {
+    const logout = async () => { try { await api.auth.logout(); } catch { /* ignore */ } window.location.replace("/login"); };
+    return (
+      <div className="lp login-page"><main className="lp-wrap login-wrap"><section className="login-card" style={{ margin: "40px auto", maxWidth: 560 }}>
+        <p className="eyebrow">Request received</p>
+        <h1>Thanks, {state.me.user.name}</h1>
+        <p className="sub">Your request as <b>{state.me.user.requestedRole ? (state.me.user.requestedRole === "service_provider" ? "service provider" : state.me.user.requestedRole.replace("_", " ")) : "a resident"}</b> is waiting for the RWA office to approve it. You will see your dashboard as soon as it is approved. Nothing about the society is shown until then.</p>
+        <button className="btn big ghost" type="button" onClick={logout}>Sign out</button>
+      </section></main></div>
+    );
+  }
   return <App me={state.me} onLogout={async () => { try { await api.auth.logout(); } catch { /* ignore */ } window.location.replace("/login"); }} />;
 }
 

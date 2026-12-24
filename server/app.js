@@ -13,6 +13,7 @@ const fs = require("fs");
 const path = require("path");
 const { loadDB, saveDB, uid, dbStatus } = require("./db");
 const A = require("./auth");
+const G = require("./google");
 
 const app = express();
 
@@ -84,7 +85,8 @@ const ownFlat = (u, item, key = "flat") => !!u && item[key] === u.flat;
 
 // Public API routes. Everything else under /api needs a signed-in user.
 // stats is public on purpose: aggregate counts only, used by the landing page.
-const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", "/auth/roles", "/auth/me"]);
+const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", "/auth/roles", "/auth/me",
+  "/auth/google/start", "/auth/google/callback", "/auth/google/pending", "/auth/google/complete"]);
 app.use("/api", (req, res, next) => (PUBLIC_API.has(req.path) ? next() : requireUser(req, res, next)));
 
 // ---------- health & stats ----------
@@ -171,6 +173,83 @@ app.post("/api/auth/password", requireUser, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- Continue with Google ----------
+// Flow: /start → Google → /callback. Known email (or known Google id) → signed in.
+// Unknown → short-lived sign-up cookie → /login?step=complete → /complete creates a "pending" user.
+const googleRedirect = (res, query) => res.redirect(302, `/login?${query}`);
+const cookieJar = (req) => A.parseCookies(req.headers.cookie);
+
+app.get("/api/auth/google/start", wrap(async (req, res) => {
+  if (!G.configured()) return googleRedirect(res, "error=google_off");
+  const state = G.newState();
+  res.setHeader("Set-Cookie", G.cookieHeader(G.STATE_COOKIE, A.signData({ s: state, t: "oauth" }, G.STATE_MS), G.STATE_MS, req));
+  res.redirect(302, G.authUrl(req, state));
+}));
+
+app.get("/api/auth/google/callback", wrap(async (req, res) => {
+  const clearState = G.clearHeader(G.STATE_COOKIE, req);
+  const fail = (code) => { res.setHeader("Set-Cookie", clearState); return googleRedirect(res, `error=${code}`); };
+  if (!G.configured()) return fail("google_off");
+  if (req.query.error) return fail("google_denied");
+  const st = A.readData(cookieJar(req)[G.STATE_COOKIE]);
+  if (!st || st.t !== "oauth" || !req.query.state || st.s !== String(req.query.state)) return fail("google_state");
+  if (!req.query.code) return fail("google_failed");
+
+  let claims;
+  try { claims = G.verifyClaims(await G.exchangeCode(req, String(req.query.code))); }
+  catch (e) { console.error("[google] sign-in failed:", e.message); return fail("google_failed"); }
+
+  const db = await loadDB();
+  db.users ||= [];
+  let user = db.users.find(u => u.googleSub === claims.sub)
+    || (claims.email && db.users.find(u => (u.email || "").toLowerCase() === claims.email));
+  if (user) {
+    if (user.active === false) return fail("disabled");
+    if (!user.googleSub) { user.googleSub = claims.sub; await saveDB(db); }
+    res.setHeader("Set-Cookie", [clearState, G.clearHeader(G.SIGNUP_COOKIE, req),
+      A.sessionCookie(A.signToken(user.id, user.sessionVersion || 0))]);
+    return res.redirect(302, "/app");
+  }
+  // New person: they must choose a role on the sign-up form. The Google details are kept in a signed cookie.
+  res.setHeader("Set-Cookie", [clearState, G.cookieHeader(G.SIGNUP_COOKIE, A.signData({ sub: claims.sub, email: claims.email, name: claims.name, t: "signup" }, G.SIGNUP_MS), G.SIGNUP_MS, req)]);
+  return googleRedirect(res, "step=complete");
+}));
+
+// What the sign-up form shows: the verified Google name and email. Nothing else.
+app.get("/api/auth/google/pending", wrap(async (req, res) => {
+  const d = A.readData(cookieJar(req)[G.SIGNUP_COOKIE]);
+  if (!d || d.t !== "signup") return res.status(401).json({ error: "Start with Continue with Google." });
+  res.json({ name: d.name || "", email: d.email, roles: G.SIGNUP_ROLES });
+}));
+
+// Creates the pending account. The person can sign in, but has no permissions until the committee approves.
+app.post("/api/auth/google/complete", wrap(async (req, res) => {
+  const clear = G.clearHeader(G.SIGNUP_COOKIE, req);
+  const d = A.readData(cookieJar(req)[G.SIGNUP_COOKIE]);
+  if (!d || d.t !== "signup") return res.status(401).json({ error: "Start with Continue with Google." });
+  const name = String(req.body?.name || d.name || "").trim().slice(0, 80);
+  const role = String(req.body?.role || "");
+  const flat = String(req.body?.flat || "").trim().toUpperCase().slice(0, 20);
+  const phone = String(req.body?.phone || "").trim().slice(0, 20);
+  if (!name) return res.status(400).json({ error: "Enter your full name." });
+  if (!G.SIGNUP_ROLES.includes(role)) return res.status(400).json({ error: "Choose a role." });
+  if ((role === "owner" || role === "tenant") && !flat) return res.status(400).json({ error: "Owners and tenants enter their flat number." });
+
+  const db = await loadDB(); db.users ||= [];
+  if (db.users.some(u => u.googleSub === d.sub || (u.email || "").toLowerCase() === d.email)) {
+    res.setHeader("Set-Cookie", clear);
+    return res.status(409).json({ error: "An account already exists for this Google account. Sign in again." });
+  }
+  const item = {
+    id: uid("u"), name, username: d.email, email: d.email, googleSub: d.sub,
+    role: "pending", requestedRole: role, flat: (role === "owner" || role === "tenant") ? flat : "-",
+    phone, active: true, sessionVersion: 0, requestedAt: new Date().toISOString(),
+  };
+  db.users.push(item); await saveDB(db);
+  res.setHeader("Set-Cookie", [clear, A.sessionCookie(A.signToken(item.id, 0))]);
+  res.status(201).json({ user: A.publicUser(item), permissions: [] });
+}));
+
 // ---------- users (RWA office manages logins and roles) ----------
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 app.get("/api/users", need("users.manage"), wrap(async (req, res) => {
@@ -186,7 +265,9 @@ app.post("/api/users", need("users.manage"), wrap(async (req, res) => {
   if (String(password || "").length < 8) return res.status(400).json({ error: "The password must be at least 8 characters." });
   const db = await loadDB(); db.users ||= [];
   if (db.users.some(u => u.username.toLowerCase() === username)) return res.status(409).json({ error: "That username is taken." });
-  const item = { id: uid("u"), name: String(name), username, role, flat: flat || "-", phone: req.body.phone || "", active: true, passwordHash: A.hashPassword(password) };
+  const email = String(req.body.email || "").trim().toLowerCase();
+  if (email && db.users.some(u => (u.email || "").toLowerCase() === email)) return res.status(409).json({ error: "That email is already linked to an account." });
+  const item = { id: uid("u"), name: String(name), username, role, flat: flat || "-", phone: req.body.phone || "", active: true, passwordHash: A.hashPassword(password), ...(email ? { email } : {}) };
   db.users.push(item); await saveDB(db);
   res.status(201).json({ ...A.publicUser(item), phone: maskPhone(item.phone) });
 }));
@@ -195,6 +276,11 @@ app.patch("/api/users/:id", need("users.manage"), wrap(async (req, res) => {
   const item = (db.users || []).find(u => u.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   const next = { ...item, ...body(req, ["name", "role", "flat", "active"]) };
+  if (req.body.email !== undefined) {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    if (email && (db.users || []).some(u => u.id !== item.id && (u.email || "").toLowerCase() === email)) return res.status(409).json({ error: "That email is already linked to an account." });
+    next.email = email;
+  }
   if (!A.LIVE_ROLE_IDS.includes(next.role)) return res.status(400).json({ error: "Choose a valid role." });
   if (req.params.id === req.user.id && (next.active === false || next.role !== "rwa_admin")) {
     return res.status(400).json({ error: "You cannot disable or demote your own account." });

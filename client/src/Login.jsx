@@ -10,6 +10,21 @@ const DEMO = {
   gig_worker: { username: "guard", password: "Guard@2026", who: "Surender Singh · Night guard" },
 };
 
+// Messages for the ?error= values the Google sign-in redirects send back.
+const GOOGLE_ERRORS = {
+  google_off: "Google sign-in is not set up on this site yet. Use your username and password.",
+  google_denied: "Google sign-in was cancelled.",
+  google_state: "Google sign-in did not finish. Please try again.",
+  google_failed: "Google sign-in could not be completed. Please try again.",
+  disabled: "This account is disabled. Contact the RWA office.",
+};
+const SIGNUP_ROLES = {
+  owner: "Flat owner (incl. non-resident)",
+  tenant: "Tenant",
+  service_provider: "Service provider",
+  gig_worker: "Guard / gig worker",
+};
+
 // Only same-site paths are allowed after sign-in (no open redirects).
 function safeNext() {
   const next = new URLSearchParams(window.location.search).get("next") || "/app";
@@ -20,14 +35,36 @@ export default function Login() {
   const [roles, setRoles] = useState(null);
   const [upcoming, setUpcoming] = useState([]);
   const [form, setForm] = useState({ username: "", password: "" });
-  const [error, setError] = useState("");
+  const params = new URLSearchParams(window.location.search);
+  const googleStep = params.get("step") === "complete"; // new Google user: choose a role
+  const [error, setError] = useState(GOOGLE_ERRORS[params.get("error")] || "");
   const [busy, setBusy] = useState(false);
+  const [gInfo, setGInfo] = useState(null);
+  const [gForm, setGForm] = useState({ name: "", role: "owner", flat: "", phone: "" });
 
   useEffect(() => {
     api.auth.roles().then(d => { setRoles(d.roles); setUpcoming(d.upcoming || []); }).catch(() => setRoles([]));
+    if (googleStep) {
+      api.auth.googlePending()
+        .then(d => { setGInfo(d); setGForm(f => ({ ...f, name: d.name || "" })); })
+        .catch(() => setError("Your Google sign-in has expired. Start again with Continue with Google."));
+      return;
+    }
     // If already signed in, go straight to the dashboard.
     api.auth.me().then(() => window.location.replace(safeNext())).catch(() => {});
   }, []);
+
+  const submitGoogle = async (e) => {
+    e?.preventDefault();
+    setError(""); setBusy(true);
+    try {
+      await api.auth.googleComplete(gForm);
+      window.location.assign("/app");
+    } catch (err) {
+      setError(err.message || "Could not create your request.");
+      setBusy(false);
+    }
+  };
 
   const submit = async (e) => {
     e?.preventDefault();
@@ -62,17 +99,47 @@ export default function Login() {
         <section className="login-card" aria-labelledby="login-h">
           <p className="eyebrow">Sign in</p>
           <h1 id="login-h">Sign in to RWA Sewa</h1>
-          <p className="sub">Each person sees only what their role allows. Owners and tenants see their own flat. The committee manages the society.</p>
-          <form className="login-form" onSubmit={submit}>
-            <label>Username
-              <input autoComplete="username" required value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} />
-            </label>
-            <label>Password
-              <input type="password" autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
-            </label>
-            {error && <div className="error" role="alert">⚠️ {error}</div>}
-            <button className="btn big" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-          </form>
+          {googleStep ? (
+            <>
+              <p className="sub">Signed in with Google as <b>{gInfo?.email || "…"}</b>. Tell the RWA office who you are and which role you are. The committee approves your request before you see any society details.</p>
+              <form className="login-form" onSubmit={submitGoogle}>
+                <label>Full name
+                  <input autoComplete="name" required value={gForm.name} onChange={e => setGForm({ ...gForm, name: e.target.value })} />
+                </label>
+                <label>I am a
+                  <select value={gForm.role} onChange={e => setGForm({ ...gForm, role: e.target.value })}>
+                    {Object.entries(SIGNUP_ROLES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                </label>
+                {(gForm.role === "owner" || gForm.role === "tenant") && (
+                  <label>Flat number
+                    <input required placeholder="e.g. A-103" value={gForm.flat} onChange={e => setGForm({ ...gForm, flat: e.target.value })} />
+                  </label>
+                )}
+                <label>Mobile (optional)
+                  <input autoComplete="tel" value={gForm.phone} onChange={e => setGForm({ ...gForm, phone: e.target.value })} />
+                </label>
+                {error && <div className="error" role="alert">⚠️ {error}</div>}
+                <button className="btn big" type="submit" disabled={busy || !gInfo}>{busy ? "Sending…" : "Send request"}</button>
+              </form>
+            </>
+          ) : (
+            <>
+              <p className="sub">Each person sees only what their role allows. Owners and tenants see their own flat. The committee manages the society.</p>
+              <a className="btn big ghost google-btn" href="/api/auth/google/start">Continue with Google</a>
+              <div className="or-divider"><span>or sign in with a username</span></div>
+              <form className="login-form" onSubmit={submit}>
+                <label>Username
+                  <input autoComplete="username" required value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} />
+                </label>
+                <label>Password
+                  <input type="password" autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
+                </label>
+                {error && <div className="error" role="alert">⚠️ {error}</div>}
+                <button className="btn big" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+              </form>
+            </>
+          )}
           <p className="login-note">Demo society: the accounts below use sample data for a fictional society. A real society gets its own accounts from the RWA office.</p>
         </section>
 

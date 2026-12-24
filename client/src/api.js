@@ -24,6 +24,8 @@ export const api = {
     login: (b) => req("/api/auth/login", { method: "POST", body: JSON.stringify(b) }),
     logout: () => req("/api/auth/logout", { method: "POST", body: "{}" }),
     changePassword: (b) => req("/api/auth/password", { method: "POST", body: JSON.stringify(b) }),
+    googlePending: () => req("/api/auth/google/pending"),
+    googleComplete: (b) => req("/api/auth/google/complete", { method: "POST", body: JSON.stringify(b) }),
   },
   users: () => req("/api/users"),
   createUser: (b) => req("/api/users", { method: "POST", body: JSON.stringify(b) }),
