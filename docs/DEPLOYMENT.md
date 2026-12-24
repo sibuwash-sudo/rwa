@@ -93,3 +93,4 @@ from the same Hostinger account (same DNS panel, no transfers), then:
 4. Update pitch/printed links to the new domain. No code change needed — same Vercel project serves both.
 
 **Buy-domain trigger (suggested):** after 2–3 pilot societies are live or when sharing the link with RWAs/investors — domain cost is roughly ₹700–1,200/year and is not needed to start.
+Deployment triggered
