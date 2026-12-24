@@ -73,7 +73,7 @@ function DashboardInner() {
   return (
     <div className="layout">
       <aside className="side">
-        <h2>🏛️ RWA Connect</h2>
+        <h2>⚡ InstaRWA</h2>
         <p className="sub">{state.society.name} · {state.society.city}</p>
         {TABS.map(([id, label]) => (
           <button key={id} className={`navbtn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setShowForm(null); window.history.replaceState(null, "", `#${id}`); }}>{label}</button>

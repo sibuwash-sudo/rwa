@@ -23,7 +23,7 @@ export default function Home() {
     <main>
       <section className="hero">
         <div className="wrap">
-          <p style={{ margin: "0 0 8px", fontWeight: 700, letterSpacing: ".06em", fontSize: 13 }}>RWA CONNECT · FREE TO START</p>
+          <p style={{ margin: "0 0 8px", fontWeight: 700, letterSpacing: ".06em", fontSize: 13 }}>INSTARWA · FREE TO START</p>
           <h1>One app for your whole society.</h1>
           <p>Dues, receipts, flats, complaints, notices, parking and roster — built for Resident Welfare Associations in India. Start free, no app-store fees, no per-user charges.</p>
           <div className="row" style={{ marginTop: 22 }}>

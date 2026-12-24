@@ -1,4 +1,4 @@
-# RWA Connect — Society management for RWAs (free to start)
+# InstaRWA — Instant society management for RWAs (free to start)
 
 One app for Resident Welfare Associations: **dues & receipts, flat registry, complaints, notices, parking passes, roster & workers** — with role views for Admin, Owner, Tenant, Gig Worker and Dealer.
 
