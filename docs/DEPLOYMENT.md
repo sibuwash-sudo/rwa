@@ -77,3 +77,19 @@ VITE_API_BASE_URL=https://your-api-host npm --prefix client run build
 ```bash
 npm run install:all && npm run build && npm start   # http://localhost:4000
 ```
+
+## Domain strategy: subdomain now, own domain later (founder decision, 24 Dec 2026)
+
+**Phase A — today (₹0):** launch on the existing subdomain `rwasewa.gritias.com`.
+- gritias.com (apex + www + mail records) stays untouched at Hostinger — only the `rwasewa` host records change.
+- App itself is hosted on Vercel (free Hobby); Hostinger is only the DNS address-book.
+- Same spelling `rwasewa` everywhere, so the later domain is a clean swap.
+
+**Phase B — later, after footfall/pilot societies:** buy `rwasewa.in` (preferred: Indian audience, cheaper than .com)
+from the same Hostinger account (same DNS panel, no transfers), then:
+1. Vercel project `rwa-sewa` → Settings → Domains → add `rwasewa.in` + `www.rwasewa.in`.
+2. In the new domain's DNS zone at Hostinger add the records Vercel shows (A `@` → Vercel IPs, CNAME `www` → Vercel).
+3. Redirect `rwasewa.gritias.com` → `https://rwasewa.in` (301) in Vercel domain settings; keep both ~1–2 months, then remove the subdomain records.
+4. Update pitch/printed links to the new domain. No code change needed — same Vercel project serves both.
+
+**Buy-domain trigger (suggested):** after 2–3 pilot societies are live or when sharing the link with RWAs/investors — domain cost is roughly ₹700–1,200/year and is not needed to start.
