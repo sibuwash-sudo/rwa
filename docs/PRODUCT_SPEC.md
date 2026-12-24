@@ -36,7 +36,7 @@ RWA Sewa is not one app — it is **one platform with 7 role experiences** shari
 | Electricity & Water bills due by tenant + payment | Utility bill tracking per tenancy | 📅 Phase 3 |
 | Suggestion Box | Suggestion Box (open + anonymous options) | 🔨 added |
 | Daily-needs services: Milk, Internet, DTH, Groceries, Fast Food, Tiffin, Cleaning | Society storefront / service catalogue | 📅 Phase 4 (marketplace) |
-| Prepaid electricity meter (pay-before-use, no overdues) | Prepaid meter option | ⚠️ Depends on DISCOM/state rules (smart-prepaid rollout); feasibility spike 📅 |
+| Prepaid electricity meter (pay-before-use, no overdues) | **Delhi pilot pilot confirmed by founder (24 Dec 2026)**: recharge wallet in app, low-balance flag <₹300; production to integrate Delhi DISCOM/smart-meter partner | 🔨 demo in app |
 
 ## 4. Tenants
 | Idea point | Module | Status |
@@ -62,7 +62,7 @@ RWA Sewa is not one app — it is **one platform with 7 role experiences** shari
 | Idea point | Module | Status |
 |---|---|---|
 | Show vacant flats · flats for sale | Dealer view of *listed* flats only | 📅 Phase 4 |
-| Show contacts of flat owners | — | ⚠️ **Do not expose personal numbers by default.** Only owners who opt in ("contact me about selling/renting") appear, via masked calls |
+| Show contacts of flat owners | **Masked contacts — founder decision (24 Dec 2026): only the last 2 digits are ever visible** (`••••••••12`), enforced in API (`maskPhone`) + UI. Full numbers never returned. | 🔨 |
 | Gig work: weekly/monthly/quarterly flat verification reports | Paid verification jobs for dealers/gig workers | 📅 Phase 4 |
 
 ## 7. Gig Workers (plumber, electrician, maintenance, guard, night staff…)
@@ -87,8 +87,8 @@ RWA Sewa is not one app — it is **one platform with 7 role experiences** shari
 ## 10. Backend features
 | Idea point | Module | Status |
 |---|---|---|
-| Anonymous call system (dealers ↔ owners ↔ tenants) | Number masking | ⚠️ telephony partner needed; RWA-visible audit log | 
-| GPS + Camera features | **Duty proof**: guard/gig check-in with GPS stamp + photo (selected interpretation — confirm) | 📅 Phase 2. Alternative reading: geo-tagged complaint photos — both planned |
+| Anonymous call system (dealers ↔ owners ↔ tenants) | Number masking — contacts masked to last 2 digits everywhere (founder decision) | 📅 telephony partner needed for real calls; masking 🔨 |
+| GPS + Camera features | **Founder decision (24 Dec 2026): BOTH** — (a) duty check-in with GPS stamp + photo for guards/gig workers, (b) geo-tagged complaint photos (photo + 📍 location on complaint). Device GPS with demo-tag fallback. | 🔨 both in app |
 
 ---
 

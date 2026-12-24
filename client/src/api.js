@@ -34,4 +34,10 @@ export const api = {
   suggestions: () => req("/api/suggestions"),
   createSuggestion: (b) => req("/api/suggestions", { method: "POST", body: JSON.stringify(b) }),
   updateSuggestion: (id, b) => req(`/api/suggestions/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  duty: () => req("/api/duty"),
+  createCheckin: (b) => req("/api/duty/checkins", { method: "POST", body: JSON.stringify(b) }),
+  createRoster: (b) => req("/api/duty/roster", { method: "POST", body: JSON.stringify(b) }),
+  meters: () => req("/api/meters"),
+  createMeter: (b) => req("/api/meters", { method: "POST", body: JSON.stringify(b) }),
+  updateMeter: (id, b) => req(`/api/meters/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
 };

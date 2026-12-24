@@ -20,6 +20,25 @@ const wrap = (fn) => (req, res) => {
 const body = (req, allowed) =>
   Object.fromEntries(allowed.filter(k => req.body && req.body[k] !== undefined).map(k => [k, req.body[k]]));
 
+// Masked contacts (founder decision, 24 Dec 2026): only the last 2 digits are ever visible.
+function maskPhone(phone) {
+  if (!phone) return phone;
+  const digits = String(phone).replace(/\D/g, "");
+  const last2 = digits.length >= 2 ? digits.slice(-2) : digits;
+  return "••••••••" + last2;
+}
+function maskPhonesDeep(obj) {
+  if (Array.isArray(obj)) return obj.map(maskPhonesDeep);
+  if (obj && typeof obj === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      out[k] = (k === "phone" || k === "ownerPhone") && v ? maskPhone(v) : maskPhonesDeep(v);
+    }
+    return out;
+  }
+  return obj;
+}
+
 // ---------- health & stats ----------
 app.get("/api/health", (req, res) => res.json({ ok: true, name: "RWA Sewa", version: "0.1.0", time: new Date().toISOString() }));
 
@@ -38,6 +57,9 @@ app.get("/api/stats", wrap((req, res) => {
     vacantFlats: (db.flats || []).filter(f => f.occupantType === "Vacant").length,
     pendingDues: (db.dues || []).filter(d => d.status !== "Paid").length,
     pendingDuesAmount: (db.dues || []).filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0),
+    prepaidMeters: (db.meters || []).filter(m => m.type === "Prepaid").length,
+    lowBalanceMeters: (db.meters || []).filter(m => m.type === "Prepaid" && Number(m.balance) < 300).length,
+    dutyCheckins: (db.dutyCheckins || []).length,
   });
 }));
 
@@ -48,7 +70,7 @@ app.post("/api/complaints", wrap((req, res) => {
   const db = loadDB();
   const item = {
     id: uid("c"), status: "Open", createdAt: new Date().toISOString(),
-    ...body(req, ["title", "category", "priority", "flat", "raisedBy", "notes"]),
+    ...body(req, ["title", "category", "priority", "flat", "raisedBy", "notes", "photo", "gps"]),
   };
   item.category ||= "General"; item.priority ||= "Medium";
   db.complaints.unshift(item); saveDB(db); res.status(201).json(item);
@@ -82,7 +104,7 @@ app.delete("/api/notices/:id", wrap((req, res) => {
 }));
 
 // ---------- services (providers) ----------
-app.get("/api/services", wrap((req, res) => res.json(loadDB().services)));
+app.get("/api/services", wrap((req, res) => res.json(maskPhonesDeep(loadDB().services))));
 app.post("/api/services", wrap((req, res) => {
   if (!req.body?.name || !req.body?.trade) return res.status(400).json({ error: "name and trade are required" });
   const db = loadDB();
@@ -136,7 +158,7 @@ const VACANT_STATUSES = [
   "Vacant — Booked, not handed over",
   "Vacant — Not booked / returned / lapsed",
 ];
-app.get("/api/flats", wrap((req, res) => res.json(loadDB().flats || [])));
+app.get("/api/flats", wrap((req, res) => res.json(maskPhonesDeep(loadDB().flats || []))));
 app.post("/api/flats", wrap((req, res) => {
   if (!req.body?.flat) return res.status(400).json({ error: "flat is required" });
   const db = loadDB(); db.flats ||= [];
@@ -188,6 +210,56 @@ app.patch("/api/suggestions/:id", wrap((req, res) => {
   const item = (db.suggestions || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["status"]));
+  saveDB(db); res.json(item);
+}));
+
+// ---------- duty roster + GPS/camera check-in (founder decision: BOTH) ----------
+// Guards/gig workers check in with a GPS stamp + photo. Complaints can carry a geo-tagged photo.
+app.get("/api/duty", wrap((req, res) => {
+  const db = loadDB();
+  res.json({ roster: db.roster || [], checkins: db.dutyCheckins || [] });
+}));
+app.post("/api/duty/roster", wrap((req, res) => {
+  if (!req.body?.name) return res.status(400).json({ error: "name is required" });
+  const db = loadDB(); db.roster ||= [];
+  const item = { id: uid("r"), role: "Security Guard", shift: "Day", ...body(req, ["name", "role", "shift"]) };
+  db.roster.unshift(item); saveDB(db); res.status(201).json(item);
+}));
+app.post("/api/duty/checkins", wrap((req, res) => {
+  if (!req.body?.staff) return res.status(400).json({ error: "staff is required" });
+  const db = loadDB(); db.dutyCheckins ||= [];
+  const item = {
+    id: uid("dc"), at: new Date().toISOString(), action: "Check-in", role: "", photo: null,
+    gps: req.body.gps || { lat: 28.5921, lng: 77.046, label: "Main Gate, Dwarka (demo tag)" },
+    ...body(req, ["staff", "role", "action", "photo"]),
+  };
+  db.dutyCheckins.unshift(item); saveDB(db); res.status(201).json(item);
+}));
+
+// ---------- prepaid electricity meters (Delhi pilot — founder decision) ----------
+// Pay-before-use: recharge adds balance, usage deducts. Low balance (<₹300) flags a reminder.
+app.get("/api/meters", wrap((req, res) => res.json(loadDB().meters || [])));
+app.post("/api/meters", wrap((req, res) => {
+  if (!req.body?.flat) return res.status(400).json({ error: "flat is required" });
+  const db = loadDB(); db.meters ||= [];
+  const item = { id: uid("m"), type: "Prepaid", balance: 0, holder: "Resident", meterNo: "DL-prepaid-" + Math.floor(1000 + Math.random() * 9000), transactions: [],
+    ...body(req, ["flat", "holder", "type", "meterNo"]) };
+  if (Number(req.body.balance) > 0) { item.balance = Number(req.body.balance); item.transactions.push({ type: "Recharge", amount: item.balance, at: new Date().toISOString() }); }
+  db.meters.unshift(item); saveDB(db); res.status(201).json(item);
+}));
+app.patch("/api/meters/:id", wrap((req, res) => {
+  const db = loadDB();
+  const item = (db.meters || []).find(x => x.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  const amount = Math.abs(Number(req.body?.amount || 0));
+  if (!amount) return res.status(400).json({ error: "amount is required" });
+  if (req.body.action === "deduct") {
+    item.balance = Math.max(0, Number(item.balance) - amount);
+    item.transactions.unshift({ type: "Usage", amount: -amount, at: new Date().toISOString() });
+  } else {
+    item.balance = Number(item.balance) + amount;
+    item.transactions.unshift({ type: "Recharge", amount, at: new Date().toISOString() });
+  }
   saveDB(db); res.json(item);
 }));
 

@@ -15,7 +15,7 @@ property dealers · gig workers · service providers** — plus a virtual cyberc
 
 > Name finalized: **RWA Sewa**
 
-## Project status — full-stack scaffold (v0.2)
+## Project status — full-stack scaffold (v0.3)
 
 A runnable foundation, ready to extend — not yet a production launch.
 

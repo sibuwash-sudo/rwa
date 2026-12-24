@@ -7,7 +7,12 @@ detailed in [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md).
 - React + Vite frontend, Express API, JSON-file store with demo society
 - Dashboard, complaints, notice board, services + bookings, gate visitors
 
-## ✅ v0.2 — RWA core: Flats & Dues (this revision)
+## ✅ v0.3 — Founder decisions built (this revision)
+- **GPS Camera = both**: duty roster + GPS/photo check-ins (Gate tab); geo-tagged complaint photos (📷 + 📍 capture on complaints)
+- **Masked contacts**: phone numbers shown only as `••••••••` + last 2 digits, in services, flats registry, and API responses
+- **Prepaid meters (Delhi pilot)**: meter wallet per flat, recharge/deduct usage, low-balance (<₹300) flag
+
+## ✅ v0.2 — RWA core: Flats & Dues
 - **Flat Registry**: ownership, occupants/tenants, and all 3 vacant states
   (handed-over-not-occupied · booked-not-handed-over · not-booked/returned/lapsed)
 - **Parking pass** field per flat
@@ -42,7 +47,7 @@ detailed in [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md).
 - Profile-based gig/business leads — strict opt-in
 - Multi-society, Hindi+English PWA, production database (Supabase/Postgres)
 
-## ⚠️ Decisions needed from founder
-1. "GPS Camera like features" — taken as duty check-in (GPS + photo) for guards/gig workers. Confirm or correct.
-2. Owner contacts for dealers & tenant track-records — proposed consent/opt-in only. Confirm.
-3. Prepaid meter — needs state/DISCOM check (which city first?). Delhi pilot?
+## ✅ Founder decisions (24 Dec 2026)
+1. **GPS Camera → BOTH**: duty check-in (GPS + photo) *and* geo-tagged complaint photos.
+2. **Contacts → masked, only last 2 digits visible** (`••••••••12`) — enforced in API + UI; full numbers never exposed.
+3. **Prepaid electricity meter → yes, Delhi is the pilot city.**

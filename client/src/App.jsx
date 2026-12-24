@@ -1,7 +1,12 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "./api.js";
 
-const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors"];
+const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues"];
+const VACANT_STATUSES = [
+  "Vacant — Handovered, not occupied",
+  "Vacant — Booked, not handed over",
+  "Vacant — Not booked / returned / lapsed",
+];
 const ROLES = [
   { id: "resident", label: "Resident" },
   { id: "rwa_admin", label: "RWA Admin" },
@@ -15,6 +20,37 @@ const pillClass = (v) =>
   : v === "High" || v === "Overdue" ? "pill high"
   : v === "Medium" || (typeof v === "string" && v.startsWith("Vacant")) ? "pill med" : "pill";
 const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
+// Masked contacts (founder decision): only the last 2 digits are ever visible.
+const maskPhone = (p) => {
+  if (!p) return "—";
+  const d = String(p).replace(/\D/g, "");
+  return "••••••••" + (d.length >= 2 ? d.slice(-2) : d);
+};
+// GPS: try the device location; fall back to a Dwarka demo tag (e.g. inside a preview iframe).
+function captureGps(onDone, onFail) {
+  const fallback = () => onDone({ lat: 28.5921, lng: 77.046, label: "Dwarka, Delhi (demo tag)" });
+  if (!navigator.geolocation) return fallback();
+  navigator.geolocation.getCurrentPosition(
+    (pos) => onDone({ lat: +pos.coords.latitude.toFixed(4), lng: +pos.coords.longitude.toFixed(4), label: `GPS ±${Math.round(pos.coords.accuracy || 0)}m` }),
+    () => onFail ? onFail() : fallback(),
+    { timeout: 6000 }
+  );
+}
+// Photo: downscale in-browser so the demo DB stays small.
+function fileToPhoto(file, onDone) {
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  img.onload = () => {
+    const max = 480, scale = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    onDone(c.toDataURL("image/jpeg", 0.72));
+  };
+  img.onerror = () => URL.revokeObjectURL(url);
+  img.src = url;
+}
 
 export default function App() {
   const [tab, setTab] = useState("Dashboard");
@@ -25,16 +61,24 @@ export default function App() {
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [visitors, setVisitors] = useState([]);
+  const [flats, setFlats] = useState([]);
+  const [dues, setDues] = useState([]);
+  const [suggestions, setSuggestions] = useState([]);
+  const [roster, setRoster] = useState([]);
+  const [checkins, setCheckins] = useState([]);
+  const [meters, setMeters] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const loadAll = useCallback(async () => {
     setError("");
     try {
-      const [st, c, n, s, b, v] = await Promise.all([
+      const [st, c, n, s, b, v, f, d, sg, du, mt] = await Promise.all([
         api.stats(), api.complaints(), api.notices(), api.services(), api.bookings(), api.visitors(),
+        api.flats(), api.dues(), api.suggestions(), api.duty(), api.meters(),
       ]);
       setStats(st); setComplaints(c); setNotices(n); setServices(s); setBookings(b); setVisitors(v);
+      setFlats(f); setDues(d); setSuggestions(sg); setRoster(du.roster); setCheckins(du.checkins); setMeters(mt);
     } catch (e) {
       setError(`Could not reach the RWA Sewa server (${e.message}). Is the API running on port 4000?`);
     } finally { setLoading(false); }
@@ -48,6 +92,12 @@ export default function App() {
   const [nForm, setNForm] = useState({ title: "", body: "", tag: "Notice" });
   const [vForm, setVForm] = useState({ name: "", purpose: "", hostFlat: "B-402" });
   const [sForm, setSForm] = useState({ name: "", trade: "Electrician", price: "", area: "Dwarka", phone: "" });
+  const [fForm, setFForm] = useState({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" });
+  const [dForm, setDForm] = useState({ flat: "", resident: "", amount: "", month: "Dec 2026" });
+  const [sgForm, setSgForm] = useState({ title: "", by: "Ramesh Gupta (B-402)", anonymous: false });
+  const [cPhoto, setCPhoto] = useState({ photo: null, gps: null });
+  const [dutyForm, setDutyForm] = useState({ staff: "", role: "Security Guard", action: "Check-in", photo: null, gps: null });
+  const [mForm, setMForm] = useState({ flat: "", holder: "", balance: "" });
 
   return (
     <>
@@ -103,6 +153,8 @@ export default function App() {
               <div className="stat"><div className="num">{stats?.expectedVisitors ?? 0}</div><div className="label">Visitors expected</div></div>
               <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>
               <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>
+              <div className="stat"><div className="num">{stats?.prepaidMeters ?? 0}</div><div className="label">Prepaid meters, Delhi pilot ({stats?.lowBalanceMeters ?? 0} low balance)</div></div>
+              <div className="stat"><div className="num">{stats?.dutyCheckins ?? 0}</div><div className="label">GPS duty check-ins</div></div>
             </div>
 
             {tab === "Dashboard" && (
@@ -137,7 +189,7 @@ export default function App() {
               <div className="card">
                 <h2>Complaints / Requests</h2>
                 <p className="sub">Raise an issue for your flat — the RWA tracks it here. Try it: add one, then mark it resolved.</p>
-                <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createComplaint(cForm)).then(() => setCForm({ ...cForm, title: "", notes: "" })); }}>
+                <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createComplaint({ ...cForm, photo: cPhoto.photo, gps: cPhoto.gps })).then(() => { setCForm({ ...cForm, title: "", notes: "" }); setCPhoto({ photo: null, gps: null }); }); }}>
                   <input placeholder="Complaint title *" required value={cForm.title} onChange={e => setCForm({ ...cForm, title: e.target.value })} />
                   <select value={cForm.category} onChange={e => setCForm({ ...cForm, category: e.target.value })}>
                     {["Electrical", "Plumbing", "Civil", "Non-Cleaning", "Maintenance", "Lift Not Working", "Nuisance", "General"].map(x => <option key={x}>{x}</option>)}
@@ -148,6 +200,11 @@ export default function App() {
                     <option>Low</option><option>Medium</option><option>High</option>
                   </select>
                   <textarea className="full" placeholder="Details (optional)" value={cForm.notes} onChange={e => setCForm({ ...cForm, notes: e.target.value })} />
+                  <label className="btn secondary" style={{ textAlign: "center" }}>
+                    📷 {cPhoto.photo ? "Photo attached ✓" : "Attach photo"}
+                    <input type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; if (f) fileToPhoto(f, (photo) => setCPhoto(p => ({ ...p, photo }))); }} />
+                  </label>
+                  <button type="button" className="btn secondary" onClick={() => captureGps((gps) => setCPhoto(p => ({ ...p, gps })))}>📍 {cPhoto.gps ? `GPS: ${cPhoto.gps.lat}, ${cPhoto.gps.lng}` : "Capture GPS location"}</button>
                   <button className="btn" type="submit">Raise complaint</button>
                 </form>
                 {complaints.map(c => (
@@ -156,7 +213,8 @@ export default function App() {
                       <h3>{c.title}</h3>
                       <span><span className={pillClass(c.priority)}>{c.priority}</span>{" "}<span className={pillClass(c.status)}>{c.status}</span></span>
                     </div>
-                    <div className="meta">{c.category} · Flat {c.flat} · Raised by {c.raisedBy} · {fmtDate(c.createdAt)}{c.notes ? <><br />{c.notes}</> : null}</div>
+                    <div className="meta">{c.category} · Flat {c.flat} · Raised by {c.raisedBy} · {fmtDate(c.createdAt)}{c.notes ? <><br />{c.notes}</> : null}{c.gps ? <><br />📍 {c.gps.label || `${c.gps.lat}, ${c.gps.lng}`}</> : null}</div>
+                    {c.photo && <img src={c.photo} alt="Complaint" style={{ width: 180, borderRadius: 10, marginTop: 8, border: "1px solid var(--line)" }} />}
                     <div className="actions">
                       {c.status !== "Resolved" && <button className="btn small" onClick={() => act(() => api.updateComplaint(c.id, { status: "In Progress" }))}>Start work</button>}
                       {c.status !== "Resolved" && <button className="btn small amber" onClick={() => act(() => api.updateComplaint(c.id, { status: "Resolved" }))}>Mark resolved ✓</button>}
@@ -217,7 +275,7 @@ export default function App() {
                       <div className="svc" key={s.id}>
                         <div className="icon">{s.icon || "🛠️"}</div>
                         <h3>{s.name}</h3>
-                        <div className="meta">{s.trade} · ⭐ {s.rating} ({s.jobs} jobs)<br />{s.price} · {s.area}</div>
+                        <div className="meta">{s.trade} · ⭐ {s.rating} ({s.jobs} jobs)<br />{s.price} · {s.area}<br />📞 {maskPhone(s.phone)} <span title="Masked contact — only last 2 digits visible">(masked)</span></div>
                         <span className={s.available ? "pill done" : "pill med"}>{s.available ? "Available now" : "Busy today"}</span>
                         {s.available && (
                           <div className="actions">
@@ -245,6 +303,7 @@ export default function App() {
             )}
 
             {tab === "Gate / Visitors" && (
+              <>
               <div className="card">
                 <h2>Gate &amp; Visitors</h2>
                 <p className="sub">Pre-intimate your visitor or delivery so the guard lets them straight in. Security marks entry/exit here.</p>
@@ -266,6 +325,39 @@ export default function App() {
                 ))}
                 {visitors.length === 0 && <div className="empty">No visitors yet.</div>}
               </div>
+
+              <div className="card">
+                <h2>Duty Roster &amp; GPS Check-in</h2>
+                <p className="sub">Guards, night staff and gig workers check in with a <b>GPS stamp + photo</b> — founder's “GPS Camera” feature. Roster below is who is on duty.</p>
+                <p className="sub" style={{ marginBottom: 8 }}>
+                  {roster.map(r => <span key={r.id} className="pill" style={{ margin: "0 6px 6px 0" }}>{r.name} · {r.role} · {r.shift}</span>)}
+                  {roster.length === 0 && "No roster yet."}
+                </p>
+                <form className="form" onSubmit={e => { e.preventDefault(); if (!dutyForm.staff) return setError("Pick a staff member from the roster"); act(() => api.createCheckin(dutyForm)).then(() => setDutyForm({ staff: "", role: "Security Guard", action: "Check-in", photo: null, gps: null })); }}>
+                  <select value={dutyForm.staff} required onChange={e => { const p = roster.find(r => r.name === e.target.value); setDutyForm({ ...dutyForm, staff: e.target.value, role: p ? p.role : dutyForm.role }); }}>
+                    <option value="">Select staff *</option>
+                    {roster.map(r => <option key={r.id} value={r.name}>{r.name} — {r.role}</option>)}
+                  </select>
+                  <select value={dutyForm.action} onChange={e => setDutyForm({ ...dutyForm, action: e.target.value })}>
+                    <option>Check-in</option><option>Check-out</option><option>Patrol point</option>
+                  </select>
+                  <label className="btn secondary" style={{ textAlign: "center" }}>
+                    📷 {dutyForm.photo ? "Duty photo attached ✓" : "Take / attach duty photo"}
+                    <input type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; if (f) fileToPhoto(f, (photo) => setDutyForm(p => ({ ...p, photo }))); }} />
+                  </label>
+                  <button type="button" className="btn secondary" onClick={() => captureGps((gps) => setDutyForm(p => ({ ...p, gps })))}>📍 {dutyForm.gps ? `GPS: ${dutyForm.gps.lat}, ${dutyForm.gps.lng}` : "Capture GPS location"}</button>
+                  <button className="btn" type="submit">Record duty check-in</button>
+                </form>
+                {checkins.map(c => (
+                  <div className="item" key={c.id}>
+                    <div className="item-head"><h3>{c.staff} <span className="meta">· {c.role}</span></h3><span className="pill open">{c.action}</span></div>
+                    <div className="meta">📍 {c.gps ? `${c.gps.label || ""} (${c.gps.lat}, ${c.gps.lng})` : "No GPS"} · {fmtDate(c.at)}</div>
+                    {c.photo && <img src={c.photo} alt="Duty check-in" style={{ width: 150, borderRadius: 10, marginTop: 8, border: "1px solid var(--line)" }} />}
+                  </div>
+                ))}
+                {checkins.length === 0 && <div className="empty">No check-ins yet — record the first duty check-in above.</div>}
+              </div>
+              </>
             )}
 
             {tab === "Flats & Dues" && (
@@ -273,7 +365,7 @@ export default function App() {
                 <div className="card">
                   <h2>Flat Registry</h2>
                   <p className="sub">Ownership, occupants/tenants, vacancy status and parking passes for every flat — straight from the founder's idea.</p>
-                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createFlat({ ...fForm, parking: fForm.parking || `P-${fForm.flat}` })).then(() => setFForm({ flat: "", config: "2 BHK", owner: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" })); }}>
+                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createFlat({ ...fForm, parking: fForm.parking || `P-${fForm.flat}` })).then(() => setFForm({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" })); }}>
                     <input placeholder="Flat no. *" required value={fForm.flat} onChange={e => setFForm({ ...fForm, flat: e.target.value })} />
                     <input placeholder="Owner name" value={fForm.owner} onChange={e => setFForm({ ...fForm, owner: e.target.value })} />
                     <select value={fForm.status} onChange={e => setFForm({ ...fForm, status: e.target.value, occupantType: e.target.value.startsWith("Vacant") ? "Vacant" : e.target.value === "Tenant Occupied" ? "Tenant" : "Owner" })}>
@@ -281,6 +373,7 @@ export default function App() {
                       {VACANT_STATUSES.map(x => <option key={x}>{x}</option>)}
                     </select>
                     <input placeholder="Tenant name (if rented)" value={fForm.tenant} onChange={e => setFForm({ ...fForm, tenant: e.target.value })} />
+                    <input placeholder="Owner phone (stored masked — only last 2 digits ever shown)" value={fForm.ownerPhone} onChange={e => setFForm({ ...fForm, ownerPhone: e.target.value })} />
                     <input placeholder="Parking pass no. (auto if left blank)" value={fForm.parking} onChange={e => setFForm({ ...fForm, parking: e.target.value })} />
                     <button className="btn" type="submit">Add flat to registry</button>
                   </form>
@@ -291,7 +384,7 @@ export default function App() {
                         <span className={pillClass(f.status)}>{f.status}</span>
                       </div>
                       <div className="meta">
-                        Owner: <b>{f.owner || "—"}</b>
+                        Owner: <b>{f.owner || "—"}</b> · Contact: <b>{maskPhone(f.ownerPhone)}</b> (only last 2 digits shown)
                         {f.occupantType === "Tenant" && <> · Tenant: <b>{f.tenant}</b></>}
                         {" "}· Parking pass: <b>{f.parking || "—"}</b>
                       </div>
@@ -352,14 +445,42 @@ export default function App() {
                   ))}
                   {suggestions.length === 0 && <div className="empty">No suggestions yet.</div>}
                 </div>
+
+                <div className="card">
+                  <h2>⚡ Prepaid Electricity Meters — Delhi Pilot</h2>
+                  <p className="sub">Pay <b>before</b> use — no overdues, no hassle (esp. owner ↔ tenant). Recharge adds balance; “usage” deducts it, like a real prepaid meter wallet. Low balance under ₹300 is flagged for a reminder. Pilot city: <b>Delhi</b> (founder decision) — production would integrate with the Delhi DISCOM/smart-meter system.</p>
+                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createMeter({ ...mForm, balance: Number(mForm.balance || 0) })).then(() => setMForm({ flat: "", holder: "", balance: "" })); }}>
+                    <input placeholder="Flat no. *" required value={mForm.flat} onChange={e => setMForm({ ...mForm, flat: e.target.value })} />
+                    <input placeholder="Holder (owner/tenant)" value={mForm.holder} onChange={e => setMForm({ ...mForm, holder: e.target.value })} />
+                    <input placeholder="Opening recharge ₹" type="number" min="0" value={mForm.balance} onChange={e => setMForm({ ...mForm, balance: e.target.value })} />
+                    <button className="btn" type="submit">Add prepaid meter</button>
+                  </form>
+                  {meters.map(m => (
+                    <div className="item" key={m.id}>
+                      <div className="item-head">
+                        <h3>Flat {m.flat} · {m.meterNo}</h3>
+                        <span className={m.type === "Prepaid" ? (Number(m.balance) < 300 ? "pill high" : "pill done") : "pill med"}>{m.type}{m.type === "Prepaid" ? ` · ${inr(m.balance)} balance` : " · billed monthly"}</span>
+                      </div>
+                      <div className="meta">{m.holder}{m.type === "Prepaid" && Number(m.balance) < 300 ? " · ⚠️ Low balance — send recharge reminder" : ""}</div>
+                      {m.transactions?.length > 0 && <div className="meta">{m.transactions.slice(0, 3).map((t, i) => <span key={i}>{t.type} {inr(Math.abs(t.amount))}{t.amount < 0 ? " used" : ""} · {fmtDate(t.at)}{i < 2 ? " · " : ""}</span>)}</div>}
+                      {m.type === "Prepaid" && (
+                        <div className="actions">
+                          <button className="btn small" onClick={() => act(() => api.updateMeter(m.id, { action: "recharge", amount: 500 }))}>Recharge ₹500</button>
+                          <button className="btn small amber" onClick={() => act(() => api.updateMeter(m.id, { action: "deduct", amount: 120 }))}>Deduct ₹120 usage (demo)</button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {meters.length === 0 && <div className="empty">No meters yet — add the first prepaid meter above.</div>}
+                </div>
               </>
             )}
           </>
         )}
 
         <p className="footer">
-          <b>RWA Sewa</b> scaffold v0.1 · Frontend (React + Vite) · API (Express) · Data (JSON file store, ready to move to Supabase/Postgres)<br />
-          Next: login for Resident / RWA / Provider · Society onboarding · Payments &amp; maintenance bills · WhatsApp/SMS alerts
+          <b>RWA Sewa</b> v0.3 — GPS Camera (both: duty check-in + geo-tagged complaint photos) · Masked contacts (only last 2 digits visible) · Prepaid electricity meters (Delhi pilot)<br />
+          Next: login &amp; roles · complaint assignment + escalate/upvote · UPI dues payment &amp; reminders · owner/tenant console
         </p>
       </main>
     </>
