@@ -1,0 +1,8 @@
+# RWA Sewa — robots.txt
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /login
+Disallow: /api/
+
+Sitemap: https://rwasewa.gritias.com/sitemap.xml

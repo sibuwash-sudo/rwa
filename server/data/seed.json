@@ -9,33 +9,55 @@
   },
   "users": [
     {
-      "id": "u1",
-      "name": "Ramesh Gupta",
-      "role": "resident",
-      "flat": "B-402",
-      "phone": "••••••••12"
-    },
-    {
-      "id": "u2",
-      "name": "Sunita Sharma",
-      "role": "resident",
-      "flat": "A-103",
-      "phone": "••••••••44"
-    },
-    {
-      "id": "u3",
+      "id": "u-committee",
       "name": "Amit Verma",
+      "username": "committee",
       "role": "rwa_admin",
       "flat": "Office",
-      "phone": "••••••••01"
+      "phone": "••••••••01",
+      "active": true,
+      "passwordHash": "scrypt$6b39a1334451d1f8563c6a9cbaccede6$bee04891379122c1b9af5f0c48d2d9c7cea5420a3f74a7766ee946f7088981d91c3f21504a52b430cc37d9308d0c6bbb548205a924bd74b98b0cada58325fea7"
     },
     {
-      "id": "u4",
-      "name": "Rakesh Electrician",
-      "role": "provider",
+      "id": "u-owner",
+      "name": "Sunita Sharma",
+      "username": "owner",
+      "role": "owner",
+      "flat": "A-103",
+      "phone": "••••••••44",
+      "active": true,
+      "passwordHash": "scrypt$91e830b8326f793e2967b2fba461af79$520aaaa07e4e502a22c1413e2d1fa6406b3c6b7a96ad728c90d6a1d8a2d5d655a203384ae0224a70db9e406ef56ecde2dfd754c0f58ddd20ca80d3bcb14f6bad"
+    },
+    {
+      "id": "u-tenant",
+      "name": "Rohit Jain",
+      "username": "tenant",
+      "role": "tenant",
+      "flat": "B-402",
+      "phone": "••••••••12",
+      "active": true,
+      "passwordHash": "scrypt$27876bef3bcd8fab5c4af021d1c51e5c$5c948034d40fc8c29b3f1b2ae6f5ae73ebae7331824c6d7185b7bb206f8baaa55488541e8968e5fc4e825d35dab1794281644d2f77b0d1ef02c3f3d84a09c9dc"
+    },
+    {
+      "id": "u-provider",
+      "name": "Rakesh Kumar",
+      "username": "provider",
+      "role": "service_provider",
       "flat": "-",
+      "trade": "Electrician",
       "phone": "••••••••88",
-      "trade": "Electrician"
+      "active": true,
+      "passwordHash": "scrypt$8e4468764a9bb793932883989cd9ab51$f7cbad8b3d636552babfb5ea0ad47c613d1e43421e4f7dde3315991eea3678496b4ebe29eee7f3b3f11ad6dc4f1c8eb04652e826c94871f4e1e14763b0a9728c"
+    },
+    {
+      "id": "u-guard",
+      "name": "Surender Singh",
+      "username": "guard",
+      "role": "gig_worker",
+      "flat": "-",
+      "phone": "••••••••53",
+      "active": true,
+      "passwordHash": "scrypt$f48847735dbf1d3565c9b47f7e1c821e$fe3cdc466d83a80ec436c271dc34baa126fe1bddca8e0c728803589dd728ff0097c4bc799b04c466b40bcd2b2db88be72e9adc0ec493ad07264ae54475a6818c"
     }
   ],
   "complaints": [
@@ -116,7 +138,8 @@
       "price": "₹300 visit",
       "area": "Dwarka",
       "available": true,
-      "phone": "••••••••88"
+      "phone": "••••••••88",
+      "ownerId": "u-provider"
     },
     {
       "id": "s2",
@@ -171,7 +194,7 @@
       "name": "Family Doctor on Call",
       "trade": "Doctor",
       "icon": "🩺",
-      "rating": 5.0,
+      "rating": 5,
       "jobs": 518,
       "price": "₹500 consult",
       "area": "Dwarka",

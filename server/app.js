@@ -1,10 +1,18 @@
 // RWA Sewa — API server
 // RWA management + resident services in one platform.
+//
+// Every /api route except the public ones below requires a signed-in user, and each route
+// checks a permission from server/auth.js. Record access is scoped per role:
+//   *.all  → every record (RWA committee / office)
+//   *.own  → records for the user's flat (owner, tenant)
+//   provider → bookings for the provider's own listing
+//   gig_worker → own duty check-ins; all expected visitors
 const express = require("express");
 const cors = require("cors");
 const fs = require("fs");
 const path = require("path");
 const { loadDB, saveDB, uid, dbStatus } = require("./db");
+const A = require("./auth");
 
 const app = express();
 
@@ -48,6 +56,37 @@ function maskPhonesDeep(obj) {
   return obj;
 }
 
+// ---------- auth helpers ----------
+// Returns the signed-in user (from the database, so role changes and disabling apply at once) or null.
+async function currentUser(req) {
+  if (!A.authConfigured()) return null;
+  const token = A.parseCookies(req.headers.cookie)[A.COOKIE];
+  const data = A.readToken(token);
+  if (!data) return null;
+  const db = await loadDB();
+  const user = (db.users || []).find(u => u.id === data.uid);
+  if (!user || user.active === false) return null;
+  if ((data.v || 0) !== (user.sessionVersion || 0)) return null; // revoked by logout or password change
+  return user;
+}
+const requireUser = (req, res, next) => wrap(async () => {
+  if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
+  const user = await currentUser(req);
+  if (!user) return res.status(401).json({ error: "Please sign in." });
+  req.user = user;
+  next();
+})(req, res);
+// Route-level permission check. Pass any of the listed permissions.
+const need = (...perms) => (req, res, next) =>
+  A.canAny(req.user, perms) ? next() : res.status(403).json({ error: "Your role cannot do this." });
+const isAdmin = (u) => A.can(u, "complaints.read.all");
+const ownFlat = (u, item, key = "flat") => !!u && item[key] === u.flat;
+
+// Public API routes. Everything else under /api needs a signed-in user.
+// stats is public on purpose: aggregate counts only, used by the landing page.
+const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", "/auth/roles", "/auth/me"]);
+app.use("/api", (req, res, next) => (PUBLIC_API.has(req.path) ? next() : requireUser(req, res, next)));
+
 // ---------- health & stats ----------
 app.get("/api/health", (req, res) => res.json({ ok: true, name: "RWA Sewa", version: "0.1.0", time: new Date().toISOString(), db: dbStatus() }));
 
@@ -72,90 +111,225 @@ app.get("/api/stats", wrap(async (req, res) => {
   });
 }));
 
+// ---------- auth ----------
+const DUMMY_HASH = A.hashPassword("not-a-real-password"); // equalises timing for unknown usernames
+
+app.get("/api/auth/roles", (req, res) => res.json({
+  roles: A.LIVE_ROLE_IDS.map(id => ({ id, ...A.ROLES[id] })),
+  upcoming: A.UPCOMING_ROLES,
+}));
+
+app.get("/api/auth/me", wrap(async (req, res) => {
+  if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
+  const user = await currentUser(req);
+  if (!user) return res.status(401).json({ error: "Please sign in." });
+  res.json({ user: A.publicUser(user), permissions: A.permissionsFor(user.role) });
+}));
+
+app.post("/api/auth/login", wrap(async (req, res) => {
+  if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
+  const username = String(req.body?.username || "").trim();
+  const password = String(req.body?.password || "");
+  if (!username || !password) return res.status(400).json({ error: "Enter your username and password." });
+  const key = A.throttleKey(req.ip, username);
+  if (A.isThrottled(key)) return res.status(429).json({ error: "Too many attempts. Try again in 15 minutes." });
+
+  const db = await loadDB();
+  const user = (db.users || []).find(u => u.username.toLowerCase() === username.toLowerCase());
+  const ok = user ? A.verifyPassword(password, user.passwordHash) : (A.verifyPassword(password, DUMMY_HASH), false);
+  if (!ok || !user || user.active === false) {
+    A.recordFailure(key);
+    return res.status(401).json({ error: "Wrong username or password." });
+  }
+  A.clearFailures(key);
+  res.setHeader("Set-Cookie", A.sessionCookie(A.signToken(user.id, user.sessionVersion || 0)));
+  res.json({ user: A.publicUser(user), permissions: A.permissionsFor(user.role) });
+}));
+
+app.post("/api/auth/logout", wrap(async (req, res) => {
+  const data = A.readToken(A.parseCookies(req.headers.cookie)[A.COOKIE]);
+  if (data && A.authConfigured()) {
+    const db = await loadDB();
+    const user = (db.users || []).find(u => u.id === data.uid);
+    if (user) { user.sessionVersion = (user.sessionVersion || 0) + 1; await saveDB(db); }
+  }
+  res.setHeader("Set-Cookie", A.clearCookie());
+  res.json({ ok: true });
+}));
+
+app.post("/api/auth/password", requireUser, wrap(async (req, res) => {
+  const current = String(req.body?.current || "");
+  const next = String(req.body?.new || "");
+  if (next.length < 8) return res.status(400).json({ error: "The new password must be at least 8 characters." });
+  const db = await loadDB();
+  const user = db.users.find(u => u.id === req.user.id);
+  if (!A.verifyPassword(current, user.passwordHash)) return res.status(401).json({ error: "Current password is wrong." });
+  user.passwordHash = A.hashPassword(next);
+  user.sessionVersion = (user.sessionVersion || 0) + 1; // other sessions end; this one is re-issued below
+  await saveDB(db);
+  res.setHeader("Set-Cookie", A.sessionCookie(A.signToken(user.id, user.sessionVersion)));
+  res.json({ ok: true });
+}));
+
+// ---------- users (RWA office manages logins and roles) ----------
+const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+app.get("/api/users", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  res.json((db.users || []).map(u => ({ ...A.publicUser(u), phone: maskPhone(u.phone) })));
+}));
+app.post("/api/users", need("users.manage"), wrap(async (req, res) => {
+  const { name, role, flat, password } = req.body || {};
+  const username = String(req.body?.username || "").trim().toLowerCase();
+  if (!name || !USERNAME_RE.test(username)) return res.status(400).json({ error: "Name and a username (3–32 letters, digits, . _ -) are required." });
+  if (!A.LIVE_ROLE_IDS.includes(role)) return res.status(400).json({ error: "Choose a valid role." });
+  if (["owner", "tenant"].includes(role) && !flat) return res.status(400).json({ error: "Owners and tenants need a flat." });
+  if (String(password || "").length < 8) return res.status(400).json({ error: "The password must be at least 8 characters." });
+  const db = await loadDB(); db.users ||= [];
+  if (db.users.some(u => u.username.toLowerCase() === username)) return res.status(409).json({ error: "That username is taken." });
+  const item = { id: uid("u"), name: String(name), username, role, flat: flat || "-", phone: req.body.phone || "", active: true, passwordHash: A.hashPassword(password) };
+  db.users.push(item); await saveDB(db);
+  res.status(201).json({ ...A.publicUser(item), phone: maskPhone(item.phone) });
+}));
+app.patch("/api/users/:id", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.users || []).find(u => u.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  const next = { ...item, ...body(req, ["name", "role", "flat", "active"]) };
+  if (!A.LIVE_ROLE_IDS.includes(next.role)) return res.status(400).json({ error: "Choose a valid role." });
+  if (req.params.id === req.user.id && (next.active === false || next.role !== "rwa_admin")) {
+    return res.status(400).json({ error: "You cannot disable or demote your own account." });
+  }
+  const activeAdmins = (db.users || []).filter(u => u.role === "rwa_admin" && u.active !== false && u.id !== item.id).length;
+  if (item.role === "rwa_admin" && (next.role !== "rwa_admin" || next.active === false) && activeAdmins === 0) {
+    return res.status(400).json({ error: "The society must keep at least one active RWA admin." });
+  }
+  Object.assign(item, next);
+  if (req.body.password !== undefined) {
+    if (String(req.body.password).length < 8) return res.status(400).json({ error: "The password must be at least 8 characters." });
+    item.passwordHash = A.hashPassword(req.body.password);
+  }
+  await saveDB(db);
+  res.json({ ...A.publicUser(item), phone: maskPhone(item.phone) });
+}));
+
 // ---------- complaints ----------
-app.get("/api/complaints", wrap(async (req, res) => res.json((await loadDB()).complaints)));
-app.post("/api/complaints", wrap(async (req, res) => {
+app.get("/api/complaints", need("complaints.read.all", "complaints.read.own"), wrap(async (req, res) => {
+  const all = (await loadDB()).complaints;
+  res.json(isAdmin(req.user) ? all : all.filter(c => ownFlat(req.user, c)));
+}));
+app.post("/api/complaints", need("complaints.create"), wrap(async (req, res) => {
   if (!req.body?.title) return res.status(400).json({ error: "title is required" });
   const db = await loadDB();
   const item = {
     id: uid("c"), status: "Open", createdAt: new Date().toISOString(),
     ...body(req, ["title", "category", "priority", "flat", "raisedBy", "notes", "photo", "gps"]),
   };
+  if (!isAdmin(req.user)) { item.flat = req.user.flat; item.raisedBy = req.user.name; } // residents raise only for their own flat
   item.category ||= "General"; item.priority ||= "Medium";
   db.complaints.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/complaints/:id", wrap(async (req, res) => {
+app.patch("/api/complaints/:id", need("complaints.update"), wrap(async (req, res) => {
   const db = await loadDB();
   const item = db.complaints.find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["title", "category", "priority", "status", "notes", "flat"]));
   await saveDB(db); res.json(item);
 }));
-app.delete("/api/complaints/:id", wrap(async (req, res) => {
+app.delete("/api/complaints/:id", need("complaints.update"), wrap(async (req, res) => {
   const db = await loadDB();
   db.complaints = db.complaints.filter(x => x.id !== req.params.id);
   await saveDB(db); res.json({ ok: true });
 }));
 
 // ---------- notices ----------
-app.get("/api/notices", wrap(async (req, res) => res.json((await loadDB()).notices)));
-app.post("/api/notices", wrap(async (req, res) => {
+app.get("/api/notices", need("notices.read"), wrap(async (req, res) => res.json((await loadDB()).notices)));
+app.post("/api/notices", need("notices.manage"), wrap(async (req, res) => {
   if (!req.body?.title) return res.status(400).json({ error: "title is required" });
   const db = await loadDB();
   const item = { id: uid("n"), createdAt: new Date().toISOString(), author: "RWA Office", tag: "Notice",
     ...body(req, ["title", "body", "tag", "author"]) };
   db.notices.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.delete("/api/notices/:id", wrap(async (req, res) => {
+app.delete("/api/notices/:id", need("notices.manage"), wrap(async (req, res) => {
   const db = await loadDB();
   db.notices = db.notices.filter(x => x.id !== req.params.id);
   await saveDB(db); res.json({ ok: true });
 }));
 
 // ---------- services (providers) ----------
-app.get("/api/services", wrap(async (req, res) => res.json(maskPhonesDeep((await loadDB()).services))));
-app.post("/api/services", wrap(async (req, res) => {
+app.get("/api/services", need("services.read"), wrap(async (req, res) => res.json(maskPhonesDeep((await loadDB()).services))));
+app.post("/api/services", need("services.create"), wrap(async (req, res) => {
   if (!req.body?.name || !req.body?.trade) return res.status(400).json({ error: "name and trade are required" });
   const db = await loadDB();
   const item = { id: uid("s"), icon: "🛠️", rating: 5.0, jobs: 0, price: "—", area: "Delhi", available: true,
     ...body(req, ["name", "trade", "icon", "rating", "jobs", "price", "area", "available", "phone"]) };
+  if (req.user.role === "service_provider") item.ownerId = req.user.id; // a provider lists only themselves
   db.services.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
 
 // ---------- bookings ----------
-app.get("/api/bookings", wrap(async (req, res) => res.json((await loadDB()).bookings)));
-app.post("/api/bookings", wrap(async (req, res) => {
+// Scope: committee sees all; a provider sees bookings for their own listing; residents see their flat's.
+const providerServiceIds = (db, u) => new Set((db.services || []).filter(s => s.ownerId === u.id).map(s => s.id));
+const bookingForFlat = (b, flat) => b.flat === flat || String(b.bookedBy || "").includes(`(${flat})`);
+app.get("/api/bookings", need("bookings.read.all", "bookings.read.own", "bookings.read.provider"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const u = req.user;
+  if (isAdmin(u)) return res.json(db.bookings);
+  if (A.can(u, "bookings.read.provider")) {
+    const mine = providerServiceIds(db, u);
+    return res.json(db.bookings.filter(b => mine.has(b.serviceId)));
+  }
+  res.json(db.bookings.filter(b => bookingForFlat(b, u.flat)));
+}));
+app.post("/api/bookings", need("bookings.create"), wrap(async (req, res) => {
   const db = await loadDB();
   const svc = db.services.find(s => s.id === req.body?.serviceId);
   if (!svc) return res.status(400).json({ error: "valid serviceId is required" });
+  const resident = !isAdmin(req.user);
   const item = {
     id: uid("b"), serviceId: svc.id, serviceName: `${svc.name} — ${svc.trade}`,
     status: "Requested", createdAt: new Date().toISOString(),
-    bookedBy: req.body.bookedBy || "Resident", slot: req.body.slot || "Today",
+    bookedBy: resident ? `${req.user.name} (${req.user.flat})` : (req.body.bookedBy || "RWA Office"),
+    flat: resident ? req.user.flat : (req.body.flat || "-"),
+    slot: req.body.slot || "Today",
   };
   db.bookings.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/bookings/:id", wrap(async (req, res) => {
+app.patch("/api/bookings/:id", need("bookings.update"), wrap(async (req, res) => {
   const db = await loadDB();
   const item = db.bookings.find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
-  Object.assign(item, body(req, ["status", "slot"]));
+  if (!isAdmin(req.user)) {
+    // Provider: only bookings for their own listing, and only status changes.
+    if (!providerServiceIds(db, req.user).has(item.serviceId)) return res.status(403).json({ error: "This booking is not for your service." });
+    if (!["Confirmed", "Completed", "Cancelled"].includes(req.body?.status)) return res.status(400).json({ error: "Providers can confirm, complete or cancel a booking." });
+    Object.assign(item, body(req, ["status"]));
+  } else {
+    Object.assign(item, body(req, ["status", "slot"]));
+  }
   await saveDB(db); res.json(item);
 }));
 
 // ---------- visitors / gate ----------
-app.get("/api/visitors", wrap(async (req, res) => res.json((await loadDB()).visitors)));
-app.post("/api/visitors", wrap(async (req, res) => {
+const VISITOR_STATUSES = ["Expected", "Inside", "Exited"];
+app.get("/api/visitors", need("visitors.read.all", "visitors.read.own"), wrap(async (req, res) => {
+  const all = (await loadDB()).visitors;
+  res.json(isAdmin(req.user) || A.can(req.user, "visitors.read.all") ? all : all.filter(v => ownFlat(req.user, v, "hostFlat")));
+}));
+app.post("/api/visitors", need("visitors.create"), wrap(async (req, res) => {
   if (!req.body?.name) return res.status(400).json({ error: "name is required" });
   const db = await loadDB();
   const item = { id: uid("v"), status: "Expected", inAt: null,
     ...body(req, ["name", "purpose", "hostFlat", "status"]) };
+  if (!isAdmin(req.user)) { item.hostFlat = req.user.flat; item.status = "Expected"; } // residents pre-register for their flat
+  if (!VISITOR_STATUSES.includes(item.status)) return res.status(400).json({ error: "invalid status" });
   db.visitors.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/visitors/:id", wrap(async (req, res) => {
+app.patch("/api/visitors/:id", need("visitors.update"), wrap(async (req, res) => {
   const db = await loadDB();
   const item = db.visitors.find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
+  if (req.body?.status !== undefined && !VISITOR_STATUSES.includes(req.body.status)) return res.status(400).json({ error: "invalid status" });
   Object.assign(item, body(req, ["status"]));
   if (item.status === "Inside") item.inAt = new Date().toISOString();
   await saveDB(db); res.json(item);
@@ -167,15 +341,18 @@ const VACANT_STATUSES = [
   "Vacant — Booked, not handed over",
   "Vacant — Not booked / returned / lapsed",
 ];
-app.get("/api/flats", wrap(async (req, res) => res.json(maskPhonesDeep((await loadDB()).flats || []))));
-app.post("/api/flats", wrap(async (req, res) => {
+app.get("/api/flats", need("flats.read.all", "flats.read.own"), wrap(async (req, res) => {
+  const all = (await loadDB()).flats || [];
+  res.json(maskPhonesDeep(isAdmin(req.user) ? all : all.filter(f => ownFlat(req.user, f, "flat"))));
+}));
+app.post("/api/flats", need("flats.manage"), wrap(async (req, res) => {
   if (!req.body?.flat) return res.status(400).json({ error: "flat is required" });
   const db = await loadDB(); db.flats ||= [];
   const item = { id: uid("f"), config: "2 BHK", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "—",
     ...body(req, ["flat", "config", "owner", "occupantType", "tenant", "status", "parking"]) };
   db.flats.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/flats/:id", wrap(async (req, res) => {
+app.patch("/api/flats/:id", need("flats.manage"), wrap(async (req, res) => {
   const db = await loadDB();
   const item = (db.flats || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
@@ -184,15 +361,19 @@ app.patch("/api/flats/:id", wrap(async (req, res) => {
 }));
 
 // ---------- RWA dues (record / payment / receipt / reminders) ----------
-app.get("/api/dues", wrap(async (req, res) => res.json((await loadDB()).dues || [])));
-app.post("/api/dues", wrap(async (req, res) => {
+// Owners see their own flat's dues and receipts. Tenants and other roles do not see dues.
+app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
+  const all = (await loadDB()).dues || [];
+  res.json(isAdmin(req.user) ? all : all.filter(d => ownFlat(req.user, d)));
+}));
+app.post("/api/dues", need("dues.manage"), wrap(async (req, res) => {
   if (!req.body?.flat || !req.body?.amount) return res.status(400).json({ error: "flat and amount are required" });
   const db = await loadDB(); db.dues ||= [];
   const item = { id: uid("d"), month: "Dec 2026", status: "Pending", resident: "", dueDate: "", receiptNo: null, paidAt: null,
     ...body(req, ["flat", "resident", "amount", "month", "dueDate"]) };
   db.dues.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/dues/:id", wrap(async (req, res) => {
+app.patch("/api/dues/:id", need("dues.manage"), wrap(async (req, res) => {
   const db = await loadDB();
   const item = (db.dues || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
@@ -205,16 +386,17 @@ app.patch("/api/dues/:id", wrap(async (req, res) => {
 }));
 
 // ---------- suggestion box ----------
-app.get("/api/suggestions", wrap(async (req, res) => res.json((await loadDB()).suggestions || [])));
-app.post("/api/suggestions", wrap(async (req, res) => {
+app.get("/api/suggestions", need("suggestions.read"), wrap(async (req, res) => res.json((await loadDB()).suggestions || [])));
+app.post("/api/suggestions", need("suggestions.create"), wrap(async (req, res) => {
   if (!req.body?.title) return res.status(400).json({ error: "title is required" });
   const db = await loadDB(); db.suggestions ||= [];
   const anonymous = !!req.body.anonymous;
+  const by = isAdmin(req.user) ? (req.body.by || "RWA Office") : `${req.user.name} (${req.user.flat})`;
   const item = { id: uid("sg"), status: "Open", createdAt: new Date().toISOString(), anonymous,
-    title: req.body.title, by: anonymous ? "Anonymous resident" : (req.body.by || "Resident") };
+    title: req.body.title, by: anonymous ? "Anonymous resident" : by };
   db.suggestions.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/suggestions/:id", wrap(async (req, res) => {
+app.patch("/api/suggestions/:id", need("suggestions.update"), wrap(async (req, res) => {
   const db = await loadDB();
   const item = (db.suggestions || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
@@ -224,31 +406,41 @@ app.patch("/api/suggestions/:id", wrap(async (req, res) => {
 
 // ---------- duty roster + GPS/camera check-in (founder decision: BOTH) ----------
 // Guards/gig workers check in with a GPS stamp + photo. Complaints can carry a geo-tagged photo.
-app.get("/api/duty", wrap(async (req, res) => {
+app.get("/api/duty", need("duty.read.all", "duty.read.own"), wrap(async (req, res) => {
   const db = await loadDB();
-  res.json({ roster: db.roster || [], checkins: db.dutyCheckins || [] });
+  const roster = db.roster || [];
+  if (isAdmin(req.user)) return res.json({ roster, checkins: db.dutyCheckins || [] });
+  res.json({ roster, checkins: (db.dutyCheckins || []).filter(c => c.staff === req.user.name) });
 }));
-app.post("/api/duty/roster", wrap(async (req, res) => {
+app.post("/api/duty/roster", need("duty.roster"), wrap(async (req, res) => {
   if (!req.body?.name) return res.status(400).json({ error: "name is required" });
   const db = await loadDB(); db.roster ||= [];
   const item = { id: uid("r"), role: "Security Guard", shift: "Day", ...body(req, ["name", "role", "shift"]) };
   db.roster.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.post("/api/duty/checkins", wrap(async (req, res) => {
-  if (!req.body?.staff) return res.status(400).json({ error: "staff is required" });
+app.post("/api/duty/checkins", need("duty.checkin"), wrap(async (req, res) => {
   const db = await loadDB(); db.dutyCheckins ||= [];
+  // Staff record their own check-in. The committee may record one for any rostered staff member.
+  const staff = isAdmin(req.user) ? req.body?.staff : req.user.name;
+  if (!staff) return res.status(400).json({ error: "staff is required" });
+  const rostered = (db.roster || []).find(r => r.name === staff);
   const item = {
-    id: uid("dc"), at: new Date().toISOString(), action: "Check-in", role: "", photo: null,
+    id: uid("dc"), at: new Date().toISOString(), action: "Check-in", photo: null,
     gps: req.body.gps || { lat: 28.5921, lng: 77.046, label: "Main Gate, Dwarka (demo tag)" },
-    ...body(req, ["staff", "role", "action", "photo"]),
+    ...body(req, ["action", "photo"]), staff,
+    role: rostered?.role || (isAdmin(req.user) ? (req.body.role || "") : ""),
   };
   db.dutyCheckins.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
 
 // ---------- prepaid electricity meters (Delhi pilot — founder decision) ----------
 // Pay-before-use: recharge adds balance, usage deducts. Low balance (<₹300) flags a reminder.
-app.get("/api/meters", wrap(async (req, res) => res.json((await loadDB()).meters || [])));
-app.post("/api/meters", wrap(async (req, res) => {
+// Owners/tenants can recharge their own flat's meter. Usage deduction is committee-only.
+app.get("/api/meters", need("meters.read.all", "meters.read.own"), wrap(async (req, res) => {
+  const all = (await loadDB()).meters || [];
+  res.json(isAdmin(req.user) ? all : all.filter(m => ownFlat(req.user, m)));
+}));
+app.post("/api/meters", need("meters.manage"), wrap(async (req, res) => {
   if (!req.body?.flat) return res.status(400).json({ error: "flat is required" });
   const db = await loadDB(); db.meters ||= [];
   const item = { id: uid("m"), type: "Prepaid", balance: 0, holder: "Resident", meterNo: "DL-prepaid-" + Math.floor(1000 + Math.random() * 9000), transactions: [],
@@ -256,13 +448,17 @@ app.post("/api/meters", wrap(async (req, res) => {
   if (Number(req.body.balance) > 0) { item.balance = Number(req.body.balance); item.transactions.push({ type: "Recharge", amount: item.balance, at: new Date().toISOString() }); }
   db.meters.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/meters/:id", wrap(async (req, res) => {
+app.patch("/api/meters/:id", need("meters.recharge.own", "meters.manage"), wrap(async (req, res) => {
   const db = await loadDB();
   const item = (db.meters || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
+  const deduct = req.body?.action === "deduct";
+  if (!A.can(req.user, "meters.manage")) {
+    if (deduct || !ownFlat(req.user, item)) return res.status(403).json({ error: "Your role cannot do this." });
+  }
   const amount = Math.abs(Number(req.body?.amount || 0));
   if (!amount) return res.status(400).json({ error: "amount is required" });
-  if (req.body.action === "deduct") {
+  if (deduct) {
     item.balance = Math.max(0, Number(item.balance) - amount);
     item.transactions.unshift({ type: "Usage", amount: -amount, at: new Date().toISOString() });
   } else {
@@ -273,8 +469,16 @@ app.patch("/api/meters/:id", wrap(async (req, res) => {
 }));
 
 // ---------- serve built client in production ----------
+// /app and /login have their own HTML shells (noindex, no landing markup). They are routed
+// before express.static so /app does not redirect to /app/.
 const clientDist = path.join(__dirname, "..", "client", "dist");
 if (fs.existsSync(clientDist)) {
+  const shellRoute = (name) => (req, res, next) => {
+    const shell = path.join(clientDist, name, "index.html");
+    return fs.existsSync(shell) ? res.sendFile(shell) : next();
+  };
+  app.get(["/app", "/app/*"], shellRoute("app"));
+  app.get(["/login", "/login/*"], shellRoute("login"));
   app.use(express.static(clientDist));
   app.get("*", (req, res, next) => {
     if (req.path.startsWith("/api")) return next();

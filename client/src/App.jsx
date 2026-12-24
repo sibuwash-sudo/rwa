@@ -1,16 +1,23 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
+import UsersRoles from "./UsersRoles.jsx";
 import { api } from "./api.js";
+import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 
-const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues"];
+const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles"];
+// Which tabs a role sees. Mirrors the server permissions in server/auth.js.
+const TAB_ACCESS = {
+  "Dashboard": () => true,
+  "Complaints": ({ canAny }) => canAny("complaints.read.all", "complaints.read.own", "complaints.create"),
+  "Notices": ({ can }) => can("notices.read"),
+  "Services": ({ can }) => can("services.read"),
+  "Gate / Visitors": ({ canAny }) => canAny("visitors.read.all", "visitors.read.own", "visitors.create", "duty.read.all", "duty.read.own"),
+  "Flats & Dues": ({ canAny }) => canAny("flats.read.all", "flats.read.own", "dues.read.all", "dues.read.own", "suggestions.read", "meters.read.all", "meters.read.own"),
+  "Users & Roles": ({ can }) => can("users.manage"),
+};
 const VACANT_STATUSES = [
   "Vacant — Handovered, not occupied",
   "Vacant — Booked, not handed over",
   "Vacant — Not booked / returned / lapsed",
-];
-const ROLES = [
-  { id: "resident", label: "Resident" },
-  { id: "rwa_admin", label: "RWA Admin" },
-  { id: "provider", label: "Service Provider" },
 ];
 const fmtDate = (iso) =>
   iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
@@ -52,9 +59,19 @@ function fileToPhoto(file, onDone) {
   img.src = url;
 }
 
-export default function App() {
+export default function App({ me, onLogout }) {
+  const user = me.user;
+  const perms = useMemo(() => new Set(me.permissions), [me]);
+  const can = (p) => perms.has(p);
+  const canAny = (...ps) => ps.some(p => perms.has(p));
+  const admin = user.role === "rwa_admin";
+  const isProvider = user.role === "service_provider";
+  const tabs = TABS.filter(t => TAB_ACCESS[t]({ can, canAny }));
   const [tab, setTab] = useState("Dashboard");
-  const [role, setRole] = useState("resident");
+  const [users, setUsers] = useState([]);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwForm, setPwForm] = useState({ current: "", new: "" });
+  const [pwMsg, setPwMsg] = useState("");
   const [stats, setStats] = useState(null);
   const [complaints, setComplaints] = useState([]);
   const [notices, setNotices] = useState([]);
@@ -72,44 +89,61 @@ export default function App() {
 
   const loadAll = useCallback(async () => {
     setError("");
+    // Only request what this role may see. Anything else would be refused by the server anyway.
+    const gate = (ok, fn, fallback) => (ok ? fn() : Promise.resolve(fallback));
     try {
-      const [st, c, n, s, b, v, f, d, sg, du, mt] = await Promise.all([
-        api.stats(), api.complaints(), api.notices(), api.services(), api.bookings(), api.visitors(),
-        api.flats(), api.dues(), api.suggestions(), api.duty(), api.meters(),
+      const [st, c, n, s, b, v, f, d, sg, du, mt, us] = await Promise.all([
+        api.stats(),
+        gate(canAny("complaints.read.all", "complaints.read.own"), api.complaints, []),
+        gate(can("notices.read"), api.notices, []),
+        gate(can("services.read"), api.services, []),
+        gate(canAny("bookings.read.all", "bookings.read.own", "bookings.read.provider"), api.bookings, []),
+        gate(canAny("visitors.read.all", "visitors.read.own"), api.visitors, []),
+        gate(canAny("flats.read.all", "flats.read.own"), api.flats, []),
+        gate(canAny("dues.read.all", "dues.read.own"), api.dues, []),
+        gate(can("suggestions.read"), api.suggestions, []),
+        gate(canAny("duty.read.all", "duty.read.own"), api.duty, { roster: [], checkins: [] }),
+        gate(canAny("meters.read.all", "meters.read.own"), api.meters, []),
+        gate(can("users.manage"), api.users, []),
       ]);
       setStats(st); setComplaints(c); setNotices(n); setServices(s); setBookings(b); setVisitors(v);
-      setFlats(f); setDues(d); setSuggestions(sg); setRoster(du.roster); setCheckins(du.checkins); setMeters(mt);
+      setFlats(f); setDues(d); setSuggestions(sg); setRoster(du.roster); setCheckins(du.checkins); setMeters(mt); setUsers(us);
     } catch (e) {
+      if (e.status === 401) return window.location.replace("/login?next=/app");
       setError(`Could not reach the RWA Sewa server (${e.message}). Is the API running on port 4000?`);
     } finally { setLoading(false); }
-  }, []);
+  }, [perms]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  const act = async (fn) => { try { await fn(); await loadAll(); } catch (e) { setError(e.message); } };
+  const act = async (fn) => {
+    try { await fn(); await loadAll(); }
+    catch (e) { if (e.status === 401) return window.location.replace("/login?next=/app"); setError(e.message); }
+  };
 
-  const [cForm, setCForm] = useState({ title: "", category: "Maintenance", priority: "Medium", flat: "B-402", raisedBy: "Ramesh Gupta", notes: "" });
+  const [cForm, setCForm] = useState({ title: "", category: "Maintenance", priority: "Medium", flat: user.flat, raisedBy: user.name, notes: "" });
   const [nForm, setNForm] = useState({ title: "", body: "", tag: "Notice" });
-  const [vForm, setVForm] = useState({ name: "", purpose: "", hostFlat: "B-402" });
+  const [vForm, setVForm] = useState({ name: "", purpose: "", hostFlat: user.flat });
   const [sForm, setSForm] = useState({ name: "", trade: "Electrician", price: "", area: "Dwarka", phone: "" });
   const [fForm, setFForm] = useState({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" });
   const [dForm, setDForm] = useState({ flat: "", resident: "", amount: "", month: "Dec 2026" });
-  const [sgForm, setSgForm] = useState({ title: "", by: "Ramesh Gupta (B-402)", anonymous: false });
+  const [sgForm, setSgForm] = useState({ title: "", by: `${user.name} (${user.flat})`, anonymous: false });
   const [cPhoto, setCPhoto] = useState({ photo: null, gps: null });
-  const [dutyForm, setDutyForm] = useState({ staff: "", role: "Security Guard", action: "Check-in", photo: null, gps: null });
+  const [dutyForm, setDutyForm] = useState({ staff: user.role === "gig_worker" ? user.name : "", role: "Security Guard", action: "Check-in", photo: null, gps: null });
   const [mForm, setMForm] = useState({ flat: "", holder: "", balance: "" });
+  const [reminded, setReminded] = useState(null);
 
   return (
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="logo">
+          <a className="logo" href="/" title="Back to the RWA Sewa home page">
             <div className="logo-mark">🏠</div>
             <div>RWA Sewa<small>Apki society, hamari seva</small></div>
-          </div>
+          </a>
           <span className="society-pill">📍 {stats?.society?.name || "Green Valley Heights"}, {stats?.society?.area || "Delhi"}</span>
           <nav className="nav">
-            {TABS.map(t => (
+            {tabs.map(t => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
             ))}
           </nav>
@@ -132,12 +166,24 @@ export default function App() {
           </div>
         </section>
 
-        <div className="role-row">
-          <span>Viewing as:</span>
-          {ROLES.map(r => (
-            <button key={r.id} className={`role-btn ${role === r.id ? "active" : ""}`} onClick={() => setRole(r.id)}>{r.label}</button>
-          ))}
-          <span style={{ fontWeight: 400 }}>(demo role — login/auth comes next)</span>
+        <div className="session-bar">
+          <span>Signed in as <b>{user.name}</b> · {user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}</span>
+          <span className="session-actions">
+            <button type="button" className="btn small secondary" onClick={() => { setPwOpen(o => !o); setPwMsg(""); }}>Change password</button>
+            <button type="button" className="btn small secondary" onClick={onLogout}>Sign out</button>
+          </span>
+          {pwOpen && (
+            <form className="session-pw" onSubmit={async e => {
+              e.preventDefault(); setPwMsg("");
+              try { await api.auth.changePassword(pwForm); setPwForm({ current: "", new: "" }); setPwMsg("Password changed. Other devices are signed out."); }
+              catch (err) { setPwMsg(err.message); }
+            }}>
+              <input type="password" placeholder="Current password" autoComplete="current-password" required value={pwForm.current} onChange={e => setPwForm({ ...pwForm, current: e.target.value })} />
+              <input type="password" placeholder="New password (8+ characters)" autoComplete="new-password" required minLength={8} value={pwForm.new} onChange={e => setPwForm({ ...pwForm, new: e.target.value })} />
+              <button className="btn small" type="submit">Save password</button>
+              {pwMsg && <span className="meta">{pwMsg}</span>}
+            </form>
+          )}
         </div>
 
         {error && <div className="error">⚠️ {error}</div>}
@@ -151,15 +197,15 @@ export default function App() {
               <div className="stat"><div className="num">{stats?.availableProviders ?? 0}</div><div className="label">Providers available now</div></div>
               <div className="stat"><div className="num">{stats?.bookings ?? 0}</div><div className="label">Service bookings</div></div>
               <div className="stat"><div className="num">{stats?.expectedVisitors ?? 0}</div><div className="label">Visitors expected</div></div>
-              <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>
-              <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>
+              {admin && <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>}
+              {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>}
               <div className="stat"><div className="num">{stats?.prepaidMeters ?? 0}</div><div className="label">Prepaid meters, Delhi pilot ({stats?.lowBalanceMeters ?? 0} low balance)</div></div>
               <div className="stat"><div className="num">{stats?.dutyCheckins ?? 0}</div><div className="label">GPS duty check-ins</div></div>
             </div>
 
             {tab === "Dashboard" && (
               <div className="grid2">
-                <div className="card">
+                {canAny("complaints.read.all", "complaints.read.own") && <div className="card">
                   <h2>Latest complaints</h2>
                   <p className="sub">Recently raised by residents.</p>
                   {complaints.slice(0, 3).map(c => (
@@ -170,8 +216,8 @@ export default function App() {
                   ))}
                   {complaints.length === 0 && <div className="empty">No complaints yet.</div>}
                   <button className="btn secondary" onClick={() => setTab("Complaints")}>View all complaints →</button>
-                </div>
-                <div className="card">
+                </div>}
+                {can("notices.read") && <div className="card">
                   <h2>Latest notice</h2>
                   <p className="sub">From the RWA notice board.</p>
                   {notices[0] ? (
@@ -181,21 +227,21 @@ export default function App() {
                     </div>
                   ) : <div className="empty">No notices yet.</div>}
                   <button className="btn secondary" onClick={() => setTab("Notices")}>Open notice board →</button>
-                </div>
+                </div>}
               </div>
             )}
 
             {tab === "Complaints" && (
               <div className="card">
                 <h2>Complaints / Requests</h2>
-                <p className="sub">Raise an issue for your flat — the RWA tracks it here. Try it: add one, then mark it resolved.</p>
-                <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createComplaint({ ...cForm, photo: cPhoto.photo, gps: cPhoto.gps })).then(() => { setCForm({ ...cForm, title: "", notes: "" }); setCPhoto({ photo: null, gps: null }); }); }}>
+                <p className="sub">{admin ? "Every complaint in the society. Start work or mark it resolved." : "Raise an issue for your flat. The RWA office tracks it until it is resolved."}</p>
+                {can("complaints.create") && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createComplaint({ ...cForm, photo: cPhoto.photo, gps: cPhoto.gps })).then(() => { setCForm({ ...cForm, title: "", notes: "" }); setCPhoto({ photo: null, gps: null }); }); }}>
                   <input placeholder="Complaint title *" required value={cForm.title} onChange={e => setCForm({ ...cForm, title: e.target.value })} />
                   <select value={cForm.category} onChange={e => setCForm({ ...cForm, category: e.target.value })}>
                     {["Electrical", "Plumbing", "Civil", "Non-Cleaning", "Maintenance", "Lift Not Working", "Nuisance", "General"].map(x => <option key={x}>{x}</option>)}
                   </select>
-                  <input placeholder="Your name" value={cForm.raisedBy} onChange={e => setCForm({ ...cForm, raisedBy: e.target.value })} />
-                  <input placeholder="Flat (e.g. B-402)" value={cForm.flat} onChange={e => setCForm({ ...cForm, flat: e.target.value })} />
+                  {admin && <input placeholder="Your name" value={cForm.raisedBy} onChange={e => setCForm({ ...cForm, raisedBy: e.target.value })} />}
+                  {admin && <input placeholder="Flat (e.g. B-402)" value={cForm.flat} onChange={e => setCForm({ ...cForm, flat: e.target.value })} />}
                   <select value={cForm.priority} onChange={e => setCForm({ ...cForm, priority: e.target.value })}>
                     <option>Low</option><option>Medium</option><option>High</option>
                   </select>
@@ -206,7 +252,7 @@ export default function App() {
                   </label>
                   <button type="button" className="btn secondary" onClick={() => captureGps((gps) => setCPhoto(p => ({ ...p, gps })))}>📍 {cPhoto.gps ? `GPS: ${cPhoto.gps.lat}, ${cPhoto.gps.lng}` : "Capture GPS location"}</button>
                   <button className="btn" type="submit">Raise complaint</button>
-                </form>
+                </form>}
                 {complaints.map(c => (
                   <div className="item" key={c.id}>
                     <div className="item-head">
@@ -216,8 +262,8 @@ export default function App() {
                     <div className="meta">{c.category} · Flat {c.flat} · Raised by {c.raisedBy} · {fmtDate(c.createdAt)}{c.notes ? <><br />{c.notes}</> : null}{c.gps ? <><br />📍 {c.gps.label || `${c.gps.lat}, ${c.gps.lng}`}</> : null}</div>
                     {c.photo && <img src={c.photo} alt="Complaint" style={{ width: 180, borderRadius: 10, marginTop: 8, border: "1px solid var(--line)" }} />}
                     <div className="actions">
-                      {c.status !== "Resolved" && <button className="btn small" onClick={() => act(() => api.updateComplaint(c.id, { status: "In Progress" }))}>Start work</button>}
-                      {c.status !== "Resolved" && <button className="btn small amber" onClick={() => act(() => api.updateComplaint(c.id, { status: "Resolved" }))}>Mark resolved ✓</button>}
+                      {can("complaints.update") && c.status !== "Resolved" && <button className="btn small" onClick={() => act(() => api.updateComplaint(c.id, { status: "In Progress" }))}>Start work</button>}
+                      {can("complaints.update") && c.status !== "Resolved" && <button className="btn small amber" onClick={() => act(() => api.updateComplaint(c.id, { status: "Resolved" }))}>Mark resolved ✓</button>}
                     </div>
                   </div>
                 ))}
@@ -229,7 +275,7 @@ export default function App() {
               <div className="card">
                 <h2>Notice Board</h2>
                 <p className="sub">Announcements from the RWA office — water shutdowns, meetings, security updates.</p>
-                {role === "rwa_admin" && (
+                {admin && (
                   <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createNotice(nForm)).then(() => setNForm({ title: "", body: "", tag: "Notice" })); }}>
                     <input className="full" placeholder="Notice title *" required value={nForm.title} onChange={e => setNForm({ ...nForm, title: e.target.value })} />
                     <textarea className="full" placeholder="Notice details…" value={nForm.body} onChange={e => setNForm({ ...nForm, body: e.target.value })} />
@@ -239,13 +285,13 @@ export default function App() {
                     <button className="btn" type="submit">Post notice</button>
                   </form>
                 )}
-                {role !== "rwa_admin" && <p className="sub">Switch to “RWA Admin” above to post a notice.</p>}
+                {!admin && <p className="sub">Notices are posted by the RWA office.</p>}
                 {notices.map(n => (
                   <div className="item" key={n.id}>
                     <div className="item-head"><h3>{n.title}</h3><span className="pill notice-tag">{n.tag}</span></div>
                     <p className="meta">{n.body}</p>
                     <div className="meta">{n.author} · {fmtDate(n.createdAt)}</div>
-                    {role === "rwa_admin" && <div className="actions"><button className="btn small secondary" onClick={() => act(() => api.deleteNotice(n.id))}>Delete</button></div>}
+                    {admin && <div className="actions"><button className="btn small secondary" onClick={() => act(() => api.deleteNotice(n.id))}>Delete</button></div>}
                   </div>
                 ))}
                 {notices.length === 0 && <div className="empty">No notices on the board yet.</div>}
@@ -257,7 +303,7 @@ export default function App() {
                 <div className="card">
                   <h2>Seva — Services for Residents</h2>
                   <p className="sub">Trusted nearby providers the society has verified. Book a slot in one tap.</p>
-                  {role === "provider" && (
+                  {can("services.create") && (
                     <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createService(sForm)).then(() => setSForm({ name: "", trade: "Electrician", price: "", area: "Dwarka", phone: "" })); }}>
                       <input placeholder="Your / shop name *" required value={sForm.name} onChange={e => setSForm({ ...sForm, name: e.target.value })} />
                       <select value={sForm.trade} onChange={e => setSForm({ ...sForm, trade: e.target.value })}>
@@ -269,7 +315,7 @@ export default function App() {
                       <button className="btn" type="submit">Register as provider</button>
                     </form>
                   )}
-                  {role !== "provider" && <p className="sub">Are you a service provider? Switch to “Service Provider” above to list yourself.</p>}
+                  {!can("services.create") && <p className="sub">Service providers sign in to list their own service here.</p>}
                   <div className="services">
                     {services.map(s => (
                       <div className="svc" key={s.id}>
@@ -277,9 +323,9 @@ export default function App() {
                         <h3>{s.name}</h3>
                         <div className="meta">{s.trade} · ⭐ {s.rating} ({s.jobs} jobs)<br />{s.price} · {s.area}<br />📞 {maskPhone(s.phone)} <span title="Masked contact — only last 2 digits visible">(masked)</span></div>
                         <span className={s.available ? "pill done" : "pill med"}>{s.available ? "Available now" : "Busy today"}</span>
-                        {s.available && (
+                        {s.available && can("bookings.create") && (
                           <div className="actions">
-                            <button className="btn small" onClick={() => act(() => api.createBooking({ serviceId: s.id, bookedBy: "Ramesh Gupta (B-402)", slot: "Today, 6 PM" }))}>Book for today</button>
+                            <button className="btn small" onClick={() => act(() => api.createBooking({ serviceId: s.id, slot: "Today, 6 PM" }))}>Book for today</button>
                           </div>
                         )}
                       </div>
@@ -287,57 +333,61 @@ export default function App() {
                   </div>
                   {services.length === 0 && <div className="empty">No providers listed yet.</div>}
                 </div>
-                <div className="card">
-                  <h2>My bookings</h2>
-                  <p className="sub">Requests you have placed with providers.</p>
+                {canAny("bookings.read.all", "bookings.read.own", "bookings.read.provider") && <div className="card">
+                  <h2>Bookings</h2>
+                  <p className="sub">{isProvider ? "Bookings for your service. Confirm, then mark completed." : "Requests placed with providers."}</p>
                   {bookings.map(b => (
                     <div className="item" key={b.id}>
                       <div className="item-head"><h3>{b.serviceName}</h3><span className={pillClass(b.status)}>{b.status}</span></div>
                       <div className="meta">{b.bookedBy} · {b.slot} · {fmtDate(b.createdAt)}</div>
-                      {b.status === "Requested" && <div className="actions"><button className="btn small" onClick={() => act(() => api.updateBooking(b.id, { status: "Confirmed" }))}>Confirm (provider)</button></div>}
+                      {can("bookings.update") && (b.status === "Requested" || b.status === "Confirmed") && <div className="actions">
+                        {b.status === "Requested" && <button className="btn small" onClick={() => act(() => api.updateBooking(b.id, { status: "Confirmed" }))}>Confirm</button>}
+                        {b.status === "Confirmed" && <button className="btn small secondary" onClick={() => act(() => api.updateBooking(b.id, { status: "Completed" }))}>Mark completed</button>}
+                      </div>}
                     </div>
                   ))}
-                  {bookings.length === 0 && <div className="empty">No bookings yet — book a service above.</div>}
-                </div>
+                  {bookings.length === 0 && <div className="empty">No bookings yet.</div>}
+                </div>}
               </>
             )}
 
             {tab === "Gate / Visitors" && (
               <>
-              <div className="card">
+              {canAny("visitors.read.all", "visitors.read.own", "visitors.create") && <div className="card">
                 <h2>Gate &amp; Visitors</h2>
                 <p className="sub">Pre-intimate your visitor or delivery so the guard lets them straight in. Security marks entry/exit here.</p>
-                <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createVisitor(vForm)).then(() => setVForm({ name: "", purpose: "", hostFlat: "B-402" })); }}>
+                {can("visitors.create") && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createVisitor(vForm)).then(() => setVForm({ name: "", purpose: "", hostFlat: user.flat })); }}>
                   <input placeholder="Visitor name *" required value={vForm.name} onChange={e => setVForm({ ...vForm, name: e.target.value })} />
                   <input placeholder="Purpose (e.g. Delivery — Amazon)" value={vForm.purpose} onChange={e => setVForm({ ...vForm, purpose: e.target.value })} />
-                  <input placeholder="Host flat" value={vForm.hostFlat} onChange={e => setVForm({ ...vForm, hostFlat: e.target.value })} />
+                  {admin && <input placeholder="Host flat" value={vForm.hostFlat} onChange={e => setVForm({ ...vForm, hostFlat: e.target.value })} />}
                   <button className="btn" type="submit">Pre-intimate visitor</button>
-                </form>
+                </form>}
                 {visitors.map(v => (
                   <div className="item" key={v.id}>
                     <div className="item-head"><h3>{v.name}</h3><span className={pillClass(v.status)}>{v.status}</span></div>
                     <div className="meta">{v.purpose || "Visit"} · Host flat {v.hostFlat}{v.inAt ? ` · Entered ${fmtDate(v.inAt)}` : ""}</div>
                     <div className="actions">
-                      {v.status === "Expected" && <button className="btn small" onClick={() => act(() => api.updateVisitor(v.id, { status: "Inside" }))}>Mark entered (guard)</button>}
-                      {v.status === "Inside" && <button className="btn small secondary" onClick={() => act(() => api.updateVisitor(v.id, { status: "Exited" }))}>Mark exited</button>}
+                      {can("visitors.update") && v.status === "Expected" && <button className="btn small" onClick={() => act(() => api.updateVisitor(v.id, { status: "Inside" }))}>Mark entered (guard)</button>}
+                      {can("visitors.update") && v.status === "Inside" && <button className="btn small secondary" onClick={() => act(() => api.updateVisitor(v.id, { status: "Exited" }))}>Mark exited</button>}
                     </div>
                   </div>
                 ))}
                 {visitors.length === 0 && <div className="empty">No visitors yet.</div>}
-              </div>
+              </div>}
 
-              <div className="card">
+              {canAny("duty.read.all", "duty.read.own") && <div className="card">
                 <h2>Duty Roster &amp; GPS Check-in</h2>
                 <p className="sub">Guards, night staff and gig workers check in with a <b>GPS stamp + photo</b> — founder's “GPS Camera” feature. Roster below is who is on duty.</p>
                 <p className="sub" style={{ marginBottom: 8 }}>
                   {roster.map(r => <span key={r.id} className="pill" style={{ margin: "0 6px 6px 0" }}>{r.name} · {r.role} · {r.shift}</span>)}
                   {roster.length === 0 && "No roster yet."}
                 </p>
-                <form className="form" onSubmit={e => { e.preventDefault(); if (!dutyForm.staff) return setError("Pick a staff member from the roster"); act(() => api.createCheckin(dutyForm)).then(() => setDutyForm({ staff: "", role: "Security Guard", action: "Check-in", photo: null, gps: null })); }}>
-                  <select value={dutyForm.staff} required onChange={e => { const p = roster.find(r => r.name === e.target.value); setDutyForm({ ...dutyForm, staff: e.target.value, role: p ? p.role : dutyForm.role }); }}>
+                {can("duty.checkin") && <form className="form" onSubmit={e => { e.preventDefault(); if (!dutyForm.staff) return setError("Pick a staff member from the roster"); act(() => api.createCheckin(dutyForm)).then(() => setDutyForm({ staff: user.role === "gig_worker" ? user.name : "", role: "Security Guard", action: "Check-in", photo: null, gps: null })); }}>
+                  {admin && <select value={dutyForm.staff} required onChange={e => { const p = roster.find(r => r.name === e.target.value); setDutyForm({ ...dutyForm, staff: e.target.value, role: p ? p.role : dutyForm.role }); }}>
                     <option value="">Select staff *</option>
                     {roster.map(r => <option key={r.id} value={r.name}>{r.name} — {r.role}</option>)}
-                  </select>
+                  </select>}
+                  {!admin && <p className="sub" style={{ margin: 0 }}>Checking in as <b>{user.name}</b>.</p>}
                   <select value={dutyForm.action} onChange={e => setDutyForm({ ...dutyForm, action: e.target.value })}>
                     <option>Check-in</option><option>Check-out</option><option>Patrol point</option>
                   </select>
@@ -347,7 +397,7 @@ export default function App() {
                   </label>
                   <button type="button" className="btn secondary" onClick={() => captureGps((gps) => setDutyForm(p => ({ ...p, gps })))}>📍 {dutyForm.gps ? `GPS: ${dutyForm.gps.lat}, ${dutyForm.gps.lng}` : "Capture GPS location"}</button>
                   <button className="btn" type="submit">Record duty check-in</button>
-                </form>
+                </form>}
                 {checkins.map(c => (
                   <div className="item" key={c.id}>
                     <div className="item-head"><h3>{c.staff} <span className="meta">· {c.role}</span></h3><span className="pill open">{c.action}</span></div>
@@ -355,17 +405,17 @@ export default function App() {
                     {c.photo && <img src={c.photo} alt="Duty check-in" style={{ width: 150, borderRadius: 10, marginTop: 8, border: "1px solid var(--line)" }} />}
                   </div>
                 ))}
-                {checkins.length === 0 && <div className="empty">No check-ins yet — record the first duty check-in above.</div>}
-              </div>
+                {checkins.length === 0 && <div className="empty">No check-ins yet.</div>}
+              </div>}
               </>
             )}
 
             {tab === "Flats & Dues" && (
               <>
-                <div className="card">
+                {canAny("flats.read.all", "flats.read.own") && <div className="card">
                   <h2>Flat Registry</h2>
                   <p className="sub">Ownership, occupants/tenants, vacancy status and parking passes for every flat — straight from the founder's idea.</p>
-                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createFlat({ ...fForm, parking: fForm.parking || `P-${fForm.flat}` })).then(() => setFForm({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" })); }}>
+                  {admin && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createFlat({ ...fForm, parking: fForm.parking || `P-${fForm.flat}` })).then(() => setFForm({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" })); }}>
                     <input placeholder="Flat no. *" required value={fForm.flat} onChange={e => setFForm({ ...fForm, flat: e.target.value })} />
                     <input placeholder="Owner name" value={fForm.owner} onChange={e => setFForm({ ...fForm, owner: e.target.value })} />
                     <select value={fForm.status} onChange={e => setFForm({ ...fForm, status: e.target.value, occupantType: e.target.value.startsWith("Vacant") ? "Vacant" : e.target.value === "Tenant Occupied" ? "Tenant" : "Owner" })}>
@@ -376,7 +426,7 @@ export default function App() {
                     <input placeholder="Owner phone (stored masked — only last 2 digits ever shown)" value={fForm.ownerPhone} onChange={e => setFForm({ ...fForm, ownerPhone: e.target.value })} />
                     <input placeholder="Parking pass no. (auto if left blank)" value={fForm.parking} onChange={e => setFForm({ ...fForm, parking: e.target.value })} />
                     <button className="btn" type="submit">Add flat to registry</button>
-                  </form>
+                  </form>}
                   {flats.map(f => (
                     <div className="item" key={f.id}>
                       <div className="item-head">
@@ -391,18 +441,22 @@ export default function App() {
                     </div>
                   ))}
                   {flats.length === 0 && <div className="empty">No flats in the registry yet.</div>}
-                </div>
+                </div>}
 
-                <div className="card">
+                {canAny("dues.read.all", "dues.read.own") && <div className="card">
                   <h2>RWA Dues</h2>
                   <p className="sub">Record monthly dues, collect payment, and issue a receipt — pending &amp; overdue flats are your reminder list.</p>
-                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026" })); }}>
+                  <div className="dues-bar">
+                    <span><b>{inr(dues.filter(d => d.status === "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> collected · <b>{inr(dues.filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> pending ({dues.filter(d => d.status !== "Paid").length} flats)</span>
+                    {admin && <button type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>}
+                  </div>
+                  {admin && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026" })); }}>
                     <input placeholder="Flat no. *" required value={dForm.flat} onChange={e => setDForm({ ...dForm, flat: e.target.value })} />
                     <input placeholder="Resident / owner name" value={dForm.resident} onChange={e => setDForm({ ...dForm, resident: e.target.value })} />
                     <input placeholder="Amount ₹ *" required type="number" min="1" value={dForm.amount} onChange={e => setDForm({ ...dForm, amount: e.target.value })} />
                     <input placeholder="Month" value={dForm.month} onChange={e => setDForm({ ...dForm, month: e.target.value })} />
                     <button className="btn" type="submit">Record due</button>
-                  </form>
+                  </form>}
                   {dues.map(d => (
                     <div className="item" key={d.id}>
                       <div className="item-head">
@@ -413,48 +467,54 @@ export default function App() {
                         {d.resident || "Resident"}
                         {d.receiptNo ? <> · 🧾 Receipt <b>{d.receiptNo}</b> · Paid {fmtDate(d.paidAt)}</> : <> · Reminder due</>}
                       </div>
-                      {d.status !== "Paid" && (
-                        <div className="actions">
-                          <button className="btn small" onClick={() => act(() => api.updateDue(d.id, { status: "Paid" }))}>Mark paid → issue receipt</button>
-                        </div>
-                      )}
+                      <div className="actions">
+                        {admin && d.status !== "Paid" && (
+                          <>
+                            <button className="btn small" onClick={() => act(() => api.updateDue(d.id, { status: "Paid" }))}>Mark paid → issue receipt</button>
+                            <button className="btn small secondary" onClick={async () => { const ok = await copyText(reminderText(d, stats?.society?.name)); setError(ok ? "" : "Could not copy automatically — select the text from the reminder manually."); setReminded(d.id); }}>{reminded === d.id ? "Reminder copied ✓" : "Copy reminder message"}</button>
+                          </>
+                        )}
+                        {d.status === "Paid" && d.receiptNo && (
+                          <button className="btn small secondary" onClick={() => { if (!openReceipt(d, stats?.society?.name)) setError("Allow pop-ups for this site to print the receipt."); }}>🖨️ Print receipt {d.receiptNo}</button>
+                        )}
+                      </div>
                     </div>
                   ))}
                   {dues.length === 0 && <div className="empty">No dues recorded yet.</div>}
-                </div>
+                </div>}
 
-                <div className="card">
+                {can("suggestions.read") && <div className="card">
                   <h2>Suggestion Box</h2>
                   <p className="sub">Ideas from owners &amp; tenants — post with your name, or anonymously.</p>
-                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createSuggestion(sgForm)).then(() => setSgForm({ ...sgForm, title: "" })); }}>
+                  {can("suggestions.create") && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createSuggestion(sgForm)).then(() => setSgForm({ ...sgForm, title: "" })); }}>
                     <input className="full" placeholder="Your suggestion *" required value={sgForm.title} onChange={e => setSgForm({ ...sgForm, title: e.target.value })} />
-                    <input placeholder="Your name (e.g. Ramesh Gupta, B-402)" disabled={sgForm.anonymous} value={sgForm.by} onChange={e => setSgForm({ ...sgForm, by: e.target.value })} />
+                    {admin && <input placeholder="Name shown (committee only)" disabled={sgForm.anonymous} value={sgForm.by} onChange={e => setSgForm({ ...sgForm, by: e.target.value })} />}
                     <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
                       <input type="checkbox" checked={sgForm.anonymous} onChange={e => setSgForm({ ...sgForm, anonymous: e.target.checked })} /> Post anonymously
                     </label>
                     <button className="btn" type="submit">Add suggestion</button>
-                  </form>
+                  </form>}
                   {suggestions.map(s => (
                     <div className="item" key={s.id}>
                       <div className="item-head"><h3>{s.title}</h3><span className={pillClass(s.status)}>{s.status}</span></div>
                       <div className="meta">{s.by} · {fmtDate(s.createdAt)}</div>
-                      {role === "rwa_admin" && s.status === "Open" && (
+                      {can("suggestions.update") && s.status === "Open" && (
                         <div className="actions"><button className="btn small" onClick={() => act(() => api.updateSuggestion(s.id, { status: "Under review" }))}>Mark under review</button></div>
                       )}
                     </div>
                   ))}
                   {suggestions.length === 0 && <div className="empty">No suggestions yet.</div>}
-                </div>
+                </div>}
 
-                <div className="card">
+                {canAny("meters.read.all", "meters.read.own") && <div className="card">
                   <h2>⚡ Prepaid Electricity Meters — Delhi Pilot</h2>
                   <p className="sub">Pay <b>before</b> use — no overdues, no hassle (esp. owner ↔ tenant). Recharge adds balance; “usage” deducts it, like a real prepaid meter wallet. Low balance under ₹300 is flagged for a reminder. Pilot city: <b>Delhi</b> (founder decision) — production would integrate with the Delhi DISCOM/smart-meter system.</p>
-                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createMeter({ ...mForm, balance: Number(mForm.balance || 0) })).then(() => setMForm({ flat: "", holder: "", balance: "" })); }}>
+                  {can("meters.manage") && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createMeter({ ...mForm, balance: Number(mForm.balance || 0) })).then(() => setMForm({ flat: "", holder: "", balance: "" })); }}>
                     <input placeholder="Flat no. *" required value={mForm.flat} onChange={e => setMForm({ ...mForm, flat: e.target.value })} />
                     <input placeholder="Holder (owner/tenant)" value={mForm.holder} onChange={e => setMForm({ ...mForm, holder: e.target.value })} />
                     <input placeholder="Opening recharge ₹" type="number" min="0" value={mForm.balance} onChange={e => setMForm({ ...mForm, balance: e.target.value })} />
                     <button className="btn" type="submit">Add prepaid meter</button>
-                  </form>
+                  </form>}
                   {meters.map(m => (
                     <div className="item" key={m.id}>
                       <div className="item-head">
@@ -465,22 +525,24 @@ export default function App() {
                       {m.transactions?.length > 0 && <div className="meta">{m.transactions.slice(0, 3).map((t, i) => <span key={i}>{t.type} {inr(Math.abs(t.amount))}{t.amount < 0 ? " used" : ""} · {fmtDate(t.at)}{i < 2 ? " · " : ""}</span>)}</div>}
                       {m.type === "Prepaid" && (
                         <div className="actions">
-                          <button className="btn small" onClick={() => act(() => api.updateMeter(m.id, { action: "recharge", amount: 500 }))}>Recharge ₹500</button>
-                          <button className="btn small amber" onClick={() => act(() => api.updateMeter(m.id, { action: "deduct", amount: 120 }))}>Deduct ₹120 usage (demo)</button>
+                          {canAny("meters.recharge.own", "meters.manage") && <button className="btn small" onClick={() => act(() => api.updateMeter(m.id, { action: "recharge", amount: 500 }))}>Recharge ₹500</button>}
+                          {can("meters.manage") && <button className="btn small amber" onClick={() => act(() => api.updateMeter(m.id, { action: "deduct", amount: 120 }))}>Deduct ₹120 usage (demo)</button>}
                         </div>
                       )}
                     </div>
                   ))}
-                  {meters.length === 0 && <div className="empty">No meters yet — add the first prepaid meter above.</div>}
-                </div>
+                  {meters.length === 0 && <div className="empty">No meters yet.</div>}
+                </div>}
               </>
             )}
           </>
         )}
 
+        {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
+
         <p className="footer">
-          <b>RWA Sewa</b> v0.3 — GPS Camera (both: duty check-in + geo-tagged complaint photos) · Masked contacts (only last 2 digits visible) · Prepaid electricity meters (Delhi pilot)<br />
-          Next: login &amp; roles · complaint assignment + escalate/upvote · UPI dues payment &amp; reminders · owner/tenant console
+          <b>RWA Sewa</b> v0.4 — Sign-in with five role levels (committee, owner, tenant, service provider, guard) · GPS Camera (duty check-in + geo-tagged complaint photos) · Masked contacts (only last 2 digits visible) · Prepaid electricity meters (Delhi pilot)<br />
+          Next: flat manager &amp; property dealer roles · complaint assignment + escalate/upvote · UPI dues payment &amp; reminders
         </p>
       </main>
     </>
