@@ -12,9 +12,19 @@ app.use(cors({ origin: process.env.CLIENT_ORIGIN || true }));
 app.use(express.json());
 
 // ---------- helpers ----------
-const wrap = (fn) => (req, res) => {
-  try { fn(req, res); }
-  catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
+// Async route wrapper. Write requests (POST/PATCH/DELETE) run one at a time inside this
+// process: each handler does load -> mutate -> save on the whole document, so overlapping
+// writes would otherwise overwrite each other. Reads run immediately.
+let writeChain = Promise.resolve();
+const wrap = (fn) => async (req, res) => {
+  const run = async () => {
+    try { await fn(req, res); }
+    catch (e) { console.error(e); if (!res.headersSent) res.status(500).json({ error: e.message }); }
+  };
+  if (req.method === "GET") return run();
+  const next = writeChain.then(run);
+  writeChain = next.catch(() => {});
+  return next;
 };
 const body = (req, allowed) =>
   Object.fromEntries(allowed.filter(k => req.body && req.body[k] !== undefined).map(k => [k, req.body[k]]));
@@ -41,8 +51,8 @@ function maskPhonesDeep(obj) {
 // ---------- health & stats ----------
 app.get("/api/health", (req, res) => res.json({ ok: true, name: "RWA Sewa", version: "0.1.0", time: new Date().toISOString() }));
 
-app.get("/api/stats", wrap((req, res) => {
-  const db = loadDB();
+app.get("/api/stats", wrap(async (req, res) => {
+  const db = await loadDB();
   res.json({
     society: db.society,
     openComplaints: db.complaints.filter(c => c.status !== "Resolved").length,
@@ -63,59 +73,59 @@ app.get("/api/stats", wrap((req, res) => {
 }));
 
 // ---------- complaints ----------
-app.get("/api/complaints", wrap((req, res) => res.json(loadDB().complaints)));
-app.post("/api/complaints", wrap((req, res) => {
+app.get("/api/complaints", wrap(async (req, res) => res.json((await loadDB()).complaints)));
+app.post("/api/complaints", wrap(async (req, res) => {
   if (!req.body?.title) return res.status(400).json({ error: "title is required" });
-  const db = loadDB();
+  const db = await loadDB();
   const item = {
     id: uid("c"), status: "Open", createdAt: new Date().toISOString(),
     ...body(req, ["title", "category", "priority", "flat", "raisedBy", "notes", "photo", "gps"]),
   };
   item.category ||= "General"; item.priority ||= "Medium";
-  db.complaints.unshift(item); saveDB(db); res.status(201).json(item);
+  db.complaints.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/complaints/:id", wrap((req, res) => {
-  const db = loadDB();
+app.patch("/api/complaints/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   const item = db.complaints.find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["title", "category", "priority", "status", "notes", "flat"]));
-  saveDB(db); res.json(item);
+  await saveDB(db); res.json(item);
 }));
-app.delete("/api/complaints/:id", wrap((req, res) => {
-  const db = loadDB();
+app.delete("/api/complaints/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   db.complaints = db.complaints.filter(x => x.id !== req.params.id);
-  saveDB(db); res.json({ ok: true });
+  await saveDB(db); res.json({ ok: true });
 }));
 
 // ---------- notices ----------
-app.get("/api/notices", wrap((req, res) => res.json(loadDB().notices)));
-app.post("/api/notices", wrap((req, res) => {
+app.get("/api/notices", wrap(async (req, res) => res.json((await loadDB()).notices)));
+app.post("/api/notices", wrap(async (req, res) => {
   if (!req.body?.title) return res.status(400).json({ error: "title is required" });
-  const db = loadDB();
+  const db = await loadDB();
   const item = { id: uid("n"), createdAt: new Date().toISOString(), author: "RWA Office", tag: "Notice",
     ...body(req, ["title", "body", "tag", "author"]) };
-  db.notices.unshift(item); saveDB(db); res.status(201).json(item);
+  db.notices.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.delete("/api/notices/:id", wrap((req, res) => {
-  const db = loadDB();
+app.delete("/api/notices/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   db.notices = db.notices.filter(x => x.id !== req.params.id);
-  saveDB(db); res.json({ ok: true });
+  await saveDB(db); res.json({ ok: true });
 }));
 
 // ---------- services (providers) ----------
-app.get("/api/services", wrap((req, res) => res.json(maskPhonesDeep(loadDB().services))));
-app.post("/api/services", wrap((req, res) => {
+app.get("/api/services", wrap(async (req, res) => res.json(maskPhonesDeep((await loadDB()).services))));
+app.post("/api/services", wrap(async (req, res) => {
   if (!req.body?.name || !req.body?.trade) return res.status(400).json({ error: "name and trade are required" });
-  const db = loadDB();
+  const db = await loadDB();
   const item = { id: uid("s"), icon: "🛠️", rating: 5.0, jobs: 0, price: "—", area: "Delhi", available: true,
     ...body(req, ["name", "trade", "icon", "rating", "jobs", "price", "area", "available", "phone"]) };
-  db.services.unshift(item); saveDB(db); res.status(201).json(item);
+  db.services.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
 
 // ---------- bookings ----------
-app.get("/api/bookings", wrap((req, res) => res.json(loadDB().bookings)));
-app.post("/api/bookings", wrap((req, res) => {
-  const db = loadDB();
+app.get("/api/bookings", wrap(async (req, res) => res.json((await loadDB()).bookings)));
+app.post("/api/bookings", wrap(async (req, res) => {
+  const db = await loadDB();
   const svc = db.services.find(s => s.id === req.body?.serviceId);
   if (!svc) return res.status(400).json({ error: "valid serviceId is required" });
   const item = {
@@ -123,32 +133,32 @@ app.post("/api/bookings", wrap((req, res) => {
     status: "Requested", createdAt: new Date().toISOString(),
     bookedBy: req.body.bookedBy || "Resident", slot: req.body.slot || "Today",
   };
-  db.bookings.unshift(item); saveDB(db); res.status(201).json(item);
+  db.bookings.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/bookings/:id", wrap((req, res) => {
-  const db = loadDB();
+app.patch("/api/bookings/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   const item = db.bookings.find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["status", "slot"]));
-  saveDB(db); res.json(item);
+  await saveDB(db); res.json(item);
 }));
 
 // ---------- visitors / gate ----------
-app.get("/api/visitors", wrap((req, res) => res.json(loadDB().visitors)));
-app.post("/api/visitors", wrap((req, res) => {
+app.get("/api/visitors", wrap(async (req, res) => res.json((await loadDB()).visitors)));
+app.post("/api/visitors", wrap(async (req, res) => {
   if (!req.body?.name) return res.status(400).json({ error: "name is required" });
-  const db = loadDB();
+  const db = await loadDB();
   const item = { id: uid("v"), status: "Expected", inAt: null,
     ...body(req, ["name", "purpose", "hostFlat", "status"]) };
-  db.visitors.unshift(item); saveDB(db); res.status(201).json(item);
+  db.visitors.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/visitors/:id", wrap((req, res) => {
-  const db = loadDB();
+app.patch("/api/visitors/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   const item = db.visitors.find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["status"]));
   if (item.status === "Inside") item.inAt = new Date().toISOString();
-  saveDB(db); res.json(item);
+  await saveDB(db); res.json(item);
 }));
 
 // ---------- flats registry (ownership / tenants / vacancy / parking) ----------
@@ -157,33 +167,33 @@ const VACANT_STATUSES = [
   "Vacant — Booked, not handed over",
   "Vacant — Not booked / returned / lapsed",
 ];
-app.get("/api/flats", wrap((req, res) => res.json(maskPhonesDeep(loadDB().flats || []))));
-app.post("/api/flats", wrap((req, res) => {
+app.get("/api/flats", wrap(async (req, res) => res.json(maskPhonesDeep((await loadDB()).flats || []))));
+app.post("/api/flats", wrap(async (req, res) => {
   if (!req.body?.flat) return res.status(400).json({ error: "flat is required" });
-  const db = loadDB(); db.flats ||= [];
+  const db = await loadDB(); db.flats ||= [];
   const item = { id: uid("f"), config: "2 BHK", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "—",
     ...body(req, ["flat", "config", "owner", "occupantType", "tenant", "status", "parking"]) };
-  db.flats.unshift(item); saveDB(db); res.status(201).json(item);
+  db.flats.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/flats/:id", wrap((req, res) => {
-  const db = loadDB();
+app.patch("/api/flats/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   const item = (db.flats || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["owner", "occupantType", "tenant", "status", "parking", "config"]));
-  saveDB(db); res.json(item);
+  await saveDB(db); res.json(item);
 }));
 
 // ---------- RWA dues (record / payment / receipt / reminders) ----------
-app.get("/api/dues", wrap((req, res) => res.json(loadDB().dues || [])));
-app.post("/api/dues", wrap((req, res) => {
+app.get("/api/dues", wrap(async (req, res) => res.json((await loadDB()).dues || [])));
+app.post("/api/dues", wrap(async (req, res) => {
   if (!req.body?.flat || !req.body?.amount) return res.status(400).json({ error: "flat and amount are required" });
-  const db = loadDB(); db.dues ||= [];
+  const db = await loadDB(); db.dues ||= [];
   const item = { id: uid("d"), month: "Dec 2026", status: "Pending", resident: "", dueDate: "", receiptNo: null, paidAt: null,
     ...body(req, ["flat", "resident", "amount", "month", "dueDate"]) };
-  db.dues.unshift(item); saveDB(db); res.status(201).json(item);
+  db.dues.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/dues/:id", wrap((req, res) => {
-  const db = loadDB();
+app.patch("/api/dues/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   const item = (db.dues || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["status", "amount", "month", "dueDate", "resident"]));
@@ -191,63 +201,63 @@ app.patch("/api/dues/:id", wrap((req, res) => {
     item.receiptNo = "RS-2026-" + String(1044 + db.dues.filter(d => d.receiptNo).length);
     item.paidAt = new Date().toISOString();
   }
-  saveDB(db); res.json(item);
+  await saveDB(db); res.json(item);
 }));
 
 // ---------- suggestion box ----------
-app.get("/api/suggestions", wrap((req, res) => res.json(loadDB().suggestions || [])));
-app.post("/api/suggestions", wrap((req, res) => {
+app.get("/api/suggestions", wrap(async (req, res) => res.json((await loadDB()).suggestions || [])));
+app.post("/api/suggestions", wrap(async (req, res) => {
   if (!req.body?.title) return res.status(400).json({ error: "title is required" });
-  const db = loadDB(); db.suggestions ||= [];
+  const db = await loadDB(); db.suggestions ||= [];
   const anonymous = !!req.body.anonymous;
   const item = { id: uid("sg"), status: "Open", createdAt: new Date().toISOString(), anonymous,
     title: req.body.title, by: anonymous ? "Anonymous resident" : (req.body.by || "Resident") };
-  db.suggestions.unshift(item); saveDB(db); res.status(201).json(item);
+  db.suggestions.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/suggestions/:id", wrap((req, res) => {
-  const db = loadDB();
+app.patch("/api/suggestions/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   const item = (db.suggestions || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["status"]));
-  saveDB(db); res.json(item);
+  await saveDB(db); res.json(item);
 }));
 
 // ---------- duty roster + GPS/camera check-in (founder decision: BOTH) ----------
 // Guards/gig workers check in with a GPS stamp + photo. Complaints can carry a geo-tagged photo.
-app.get("/api/duty", wrap((req, res) => {
-  const db = loadDB();
+app.get("/api/duty", wrap(async (req, res) => {
+  const db = await loadDB();
   res.json({ roster: db.roster || [], checkins: db.dutyCheckins || [] });
 }));
-app.post("/api/duty/roster", wrap((req, res) => {
+app.post("/api/duty/roster", wrap(async (req, res) => {
   if (!req.body?.name) return res.status(400).json({ error: "name is required" });
-  const db = loadDB(); db.roster ||= [];
+  const db = await loadDB(); db.roster ||= [];
   const item = { id: uid("r"), role: "Security Guard", shift: "Day", ...body(req, ["name", "role", "shift"]) };
-  db.roster.unshift(item); saveDB(db); res.status(201).json(item);
+  db.roster.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.post("/api/duty/checkins", wrap((req, res) => {
+app.post("/api/duty/checkins", wrap(async (req, res) => {
   if (!req.body?.staff) return res.status(400).json({ error: "staff is required" });
-  const db = loadDB(); db.dutyCheckins ||= [];
+  const db = await loadDB(); db.dutyCheckins ||= [];
   const item = {
     id: uid("dc"), at: new Date().toISOString(), action: "Check-in", role: "", photo: null,
     gps: req.body.gps || { lat: 28.5921, lng: 77.046, label: "Main Gate, Dwarka (demo tag)" },
     ...body(req, ["staff", "role", "action", "photo"]),
   };
-  db.dutyCheckins.unshift(item); saveDB(db); res.status(201).json(item);
+  db.dutyCheckins.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
 
 // ---------- prepaid electricity meters (Delhi pilot — founder decision) ----------
 // Pay-before-use: recharge adds balance, usage deducts. Low balance (<₹300) flags a reminder.
-app.get("/api/meters", wrap((req, res) => res.json(loadDB().meters || [])));
-app.post("/api/meters", wrap((req, res) => {
+app.get("/api/meters", wrap(async (req, res) => res.json((await loadDB()).meters || [])));
+app.post("/api/meters", wrap(async (req, res) => {
   if (!req.body?.flat) return res.status(400).json({ error: "flat is required" });
-  const db = loadDB(); db.meters ||= [];
+  const db = await loadDB(); db.meters ||= [];
   const item = { id: uid("m"), type: "Prepaid", balance: 0, holder: "Resident", meterNo: "DL-prepaid-" + Math.floor(1000 + Math.random() * 9000), transactions: [],
     ...body(req, ["flat", "holder", "type", "meterNo"]) };
   if (Number(req.body.balance) > 0) { item.balance = Number(req.body.balance); item.transactions.push({ type: "Recharge", amount: item.balance, at: new Date().toISOString() }); }
-  db.meters.unshift(item); saveDB(db); res.status(201).json(item);
+  db.meters.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
-app.patch("/api/meters/:id", wrap((req, res) => {
-  const db = loadDB();
+app.patch("/api/meters/:id", wrap(async (req, res) => {
+  const db = await loadDB();
   const item = (db.meters || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   const amount = Math.abs(Number(req.body?.amount || 0));
@@ -259,7 +269,7 @@ app.patch("/api/meters/:id", wrap((req, res) => {
     item.balance = Number(item.balance) + amount;
     item.transactions.unshift({ type: "Recharge", amount, at: new Date().toISOString() });
   }
-  saveDB(db); res.json(item);
+  await saveDB(db); res.json(item);
 }));
 
 // ---------- serve built client in production ----------

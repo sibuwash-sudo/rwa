@@ -1,8 +1,24 @@
-// RWA Sewa — tiny file-backed DB for the scaffold.
-// Locally: server/data/db.json (seeded from seed.json).
-// On Vercel/serverless the project filesystem is read-only, so we fall back to /tmp
-// (data then resets on cold starts — acceptable for the demo; production = Supabase/Postgres,
-// see docs/DATABASE.md). Swap this module later; routes only call loadDB()/saveDB().
+// RWA Sewa — document store for the API.
+//
+// The whole app state is one JSON document (see server/data/seed.json).
+//
+// Modes
+//  1. Supabase (primary, when SUPABASE_URL + a key are set):
+//     reads/writes public.app_state row id=1 (jsonb column `data`) via PostgREST.
+//     Seeded from server/data/seed.json when the row is missing or data = {}.
+//  2. File (fallback, and the only mode without Supabase env):
+//     server/data/db.json locally, /tmp/rwa-sewa-db.json on read-only serverless FS.
+//
+// Any Supabase error (network, auth, 4xx/5xx, timeout) is logged and the call falls
+// back to file mode, so the API keeps answering instead of crashing.
+//
+// Consistency notes
+//  - Every write replaces the whole document. Routes call loadDB() -> mutate -> saveDB().
+//    server/app.js serialises write requests inside one process, but two instances can
+//    still race (last write wins). Fine for the pilot; move to per-row tables/RPC later.
+//  - In-memory cache: the last document this process loaded or saved. Reads are served
+//    from it for DB_CACHE_TTL_MS (default 0 = always re-read the store, so multiple
+//    serverless instances stay coherent).
 const fs = require("fs");
 const path = require("path");
 
@@ -10,37 +26,150 @@ const DATA_DIR = path.join(__dirname, "data");
 const SEED_PATH = path.join(DATA_DIR, "seed.json");
 const TMP_PATH = path.join("/tmp", "rwa-sewa-db.json");
 let DB_PATH = path.join(DATA_DIR, "db.json");
-let memoryDB = null;
 
+const ROW_ID = 1;
+const REQUEST_TIMEOUT_MS = 8000;
+
+const cache = { db: null, at: 0, source: null };
+
+// ---------- config ----------
+function supabaseConfig() {
+  const url = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+  // Server-side key: service role / secret key preferred. Publishable/anon keys are
+  // accepted only for local testing against an RLS policy that allows them.
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    "";
+  return url && key ? { url, key } : null;
+}
+
+function cacheTtlMs() {
+  const n = Number(process.env.DB_CACHE_TTL_MS);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+// ---------- seed ----------
 function seedDB() {
   return JSON.parse(fs.readFileSync(SEED_PATH, "utf8"));
 }
 
-function loadDB() {
-  if (memoryDB) return memoryDB;
+// ---------- Supabase (PostgREST) ----------
+// sb_publishable_/sb_secret_ keys are not JWTs: they go in `apikey` only. Legacy JWT keys
+// are sent as both `apikey` and `Authorization: Bearer`.
+function sbHeaders(key, extra = {}) {
+  const h = { apikey: key, ...extra };
+  if (!key.startsWith("sb_")) h.Authorization = `Bearer ${key}`;
+  return h;
+}
+
+async function sbFetch(url, options) {
+  const res = await fetch(url, { ...options, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Supabase ${options.method || "GET"} ${res.status}: ${text.slice(0, 200)}`);
+  }
+  return res;
+}
+
+async function sbGetDocument(cfg) {
+  const res = await sbFetch(`${cfg.url}/rest/v1/app_state?id=eq.${ROW_ID}&select=data`, {
+    method: "GET",
+    headers: sbHeaders(cfg.key, { Accept: "application/json" }),
+  });
+  const rows = await res.json();
+  if (!Array.isArray(rows) || rows.length === 0) return null; // row missing
+  return rows[0].data;
+}
+
+async function sbPutDocument(cfg, data) {
+  await sbFetch(`${cfg.url}/rest/v1/app_state?on_conflict=id`, {
+    method: "POST",
+    headers: sbHeaders(cfg.key, {
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=minimal",
+    }),
+    body: JSON.stringify([{ id: ROW_ID, data }]),
+  });
+}
+
+// ---------- file mode ----------
+function loadFile() {
   for (const p of [DB_PATH, TMP_PATH]) {
     try {
       if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, "utf8"));
     } catch (e) { /* try next location / seed */ }
   }
   const seed = seedDB();
-  saveDB(seed);
+  saveFile(seed);
   return seed;
 }
 
-function saveDB(db) {
-  memoryDB = db;
+function saveFile(db) {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
   } catch (e) {
     try { fs.writeFileSync(TMP_PATH, JSON.stringify(db, null, 2)); DB_PATH = TMP_PATH; }
-    catch (e2) { /* in-memory only (memoryDB above) */ }
+    catch (e2) { /* in-memory only (cache above) */ }
   }
+}
+
+// ---------- public API ----------
+async function loadDB() {
+  if (cache.db && Date.now() - cache.at < cacheTtlMs()) return cache.db;
+
+  const cfg = supabaseConfig();
+  if (cfg) {
+    try {
+      let data = await sbGetDocument(cfg);
+      if (!isPlainObject(data) || Object.keys(data).length === 0) {
+        data = seedDB();                 // first load: row missing or data = {}
+        await sbPutDocument(cfg, data);
+      }
+      cache.db = data; cache.at = Date.now(); cache.source = "supabase";
+      return data;
+    } catch (e) {
+      console.error("[db] Supabase load failed, using file fallback:", e.message);
+    }
+  }
+
+  const data = loadFile();
+  cache.db = data; cache.at = Date.now(); cache.source = "file";
+  return data;
+}
+
+async function saveDB(db) {
+  cache.db = db; cache.at = Date.now(); cache.source = null;
+
+  const cfg = supabaseConfig();
+  if (cfg) {
+    try {
+      await sbPutDocument(cfg, db);
+      cache.source = "supabase";
+      return;
+    } catch (e) {
+      console.error("[db] Supabase save failed, writing file fallback:", e.message);
+    }
+  }
+
+  saveFile(db);
+  cache.source = "file";
+}
+
+// Which store served the last load/save: "supabase" | "file" | null (diagnostics only).
+function dbSource() {
+  return cache.source;
 }
 
 function uid(prefix) {
   return prefix + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-module.exports = { loadDB, saveDB, uid };
+module.exports = { loadDB, saveDB, uid, dbSource };
