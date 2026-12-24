@@ -10,10 +10,11 @@ const ROLES = [
 const fmtDate = (iso) =>
   iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
 const pillClass = (v) =>
-  v === "Resolved" || v === "Confirmed" || v === "Inside" || v === "Completed" ? "pill done"
-  : v === "Open" || v === "Requested" || v === "Expected" ? "pill open"
-  : v === "High" ? "pill high"
-  : v === "Medium" ? "pill med" : "pill";
+  v === "Resolved" || v === "Confirmed" || v === "Inside" || v === "Completed" || v === "Paid" ? "pill done"
+  : v === "Open" || v === "Requested" || v === "Expected" || v === "Pending" || v === "Under review" ? "pill open"
+  : v === "High" || v === "Overdue" ? "pill high"
+  : v === "Medium" || (typeof v === "string" && v.startsWith("Vacant")) ? "pill med" : "pill";
+const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
 export default function App() {
   const [tab, setTab] = useState("Dashboard");
@@ -100,6 +101,8 @@ export default function App() {
               <div className="stat"><div className="num">{stats?.availableProviders ?? 0}</div><div className="label">Providers available now</div></div>
               <div className="stat"><div className="num">{stats?.bookings ?? 0}</div><div className="label">Service bookings</div></div>
               <div className="stat"><div className="num">{stats?.expectedVisitors ?? 0}</div><div className="label">Visitors expected</div></div>
+              <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>
+              <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>
             </div>
 
             {tab === "Dashboard" && (
@@ -137,7 +140,7 @@ export default function App() {
                 <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createComplaint(cForm)).then(() => setCForm({ ...cForm, title: "", notes: "" })); }}>
                   <input placeholder="Complaint title *" required value={cForm.title} onChange={e => setCForm({ ...cForm, title: e.target.value })} />
                   <select value={cForm.category} onChange={e => setCForm({ ...cForm, category: e.target.value })}>
-                    {["Maintenance", "Lift", "Safety", "Water", "Electricity", "Housekeeping", "General"].map(x => <option key={x}>{x}</option>)}
+                    {["Electrical", "Plumbing", "Civil", "Non-Cleaning", "Maintenance", "Lift Not Working", "Nuisance", "General"].map(x => <option key={x}>{x}</option>)}
                   </select>
                   <input placeholder="Your name" value={cForm.raisedBy} onChange={e => setCForm({ ...cForm, raisedBy: e.target.value })} />
                   <input placeholder="Flat (e.g. B-402)" value={cForm.flat} onChange={e => setCForm({ ...cForm, flat: e.target.value })} />
@@ -263,6 +266,93 @@ export default function App() {
                 ))}
                 {visitors.length === 0 && <div className="empty">No visitors yet.</div>}
               </div>
+            )}
+
+            {tab === "Flats & Dues" && (
+              <>
+                <div className="card">
+                  <h2>Flat Registry</h2>
+                  <p className="sub">Ownership, occupants/tenants, vacancy status and parking passes for every flat — straight from the founder's idea.</p>
+                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createFlat({ ...fForm, parking: fForm.parking || `P-${fForm.flat}` })).then(() => setFForm({ flat: "", config: "2 BHK", owner: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" })); }}>
+                    <input placeholder="Flat no. *" required value={fForm.flat} onChange={e => setFForm({ ...fForm, flat: e.target.value })} />
+                    <input placeholder="Owner name" value={fForm.owner} onChange={e => setFForm({ ...fForm, owner: e.target.value })} />
+                    <select value={fForm.status} onChange={e => setFForm({ ...fForm, status: e.target.value, occupantType: e.target.value.startsWith("Vacant") ? "Vacant" : e.target.value === "Tenant Occupied" ? "Tenant" : "Owner" })}>
+                      <option>Owner Occupied</option><option>Tenant Occupied</option>
+                      {VACANT_STATUSES.map(x => <option key={x}>{x}</option>)}
+                    </select>
+                    <input placeholder="Tenant name (if rented)" value={fForm.tenant} onChange={e => setFForm({ ...fForm, tenant: e.target.value })} />
+                    <input placeholder="Parking pass no. (auto if left blank)" value={fForm.parking} onChange={e => setFForm({ ...fForm, parking: e.target.value })} />
+                    <button className="btn" type="submit">Add flat to registry</button>
+                  </form>
+                  {flats.map(f => (
+                    <div className="item" key={f.id}>
+                      <div className="item-head">
+                        <h3>Flat {f.flat} <span className="meta">· {f.config}</span></h3>
+                        <span className={pillClass(f.status)}>{f.status}</span>
+                      </div>
+                      <div className="meta">
+                        Owner: <b>{f.owner || "—"}</b>
+                        {f.occupantType === "Tenant" && <> · Tenant: <b>{f.tenant}</b></>}
+                        {" "}· Parking pass: <b>{f.parking || "—"}</b>
+                      </div>
+                    </div>
+                  ))}
+                  {flats.length === 0 && <div className="empty">No flats in the registry yet.</div>}
+                </div>
+
+                <div className="card">
+                  <h2>RWA Dues</h2>
+                  <p className="sub">Record monthly dues, collect payment, and issue a receipt — pending &amp; overdue flats are your reminder list.</p>
+                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026" })); }}>
+                    <input placeholder="Flat no. *" required value={dForm.flat} onChange={e => setDForm({ ...dForm, flat: e.target.value })} />
+                    <input placeholder="Resident / owner name" value={dForm.resident} onChange={e => setDForm({ ...dForm, resident: e.target.value })} />
+                    <input placeholder="Amount ₹ *" required type="number" min="1" value={dForm.amount} onChange={e => setDForm({ ...dForm, amount: e.target.value })} />
+                    <input placeholder="Month" value={dForm.month} onChange={e => setDForm({ ...dForm, month: e.target.value })} />
+                    <button className="btn" type="submit">Record due</button>
+                  </form>
+                  {dues.map(d => (
+                    <div className="item" key={d.id}>
+                      <div className="item-head">
+                        <h3>Flat {d.flat} — {inr(d.amount)} <span className="meta">· {d.month}</span></h3>
+                        <span className={pillClass(d.status)}>{d.status}</span>
+                      </div>
+                      <div className="meta">
+                        {d.resident || "Resident"}
+                        {d.receiptNo ? <> · 🧾 Receipt <b>{d.receiptNo}</b> · Paid {fmtDate(d.paidAt)}</> : <> · Reminder due</>}
+                      </div>
+                      {d.status !== "Paid" && (
+                        <div className="actions">
+                          <button className="btn small" onClick={() => act(() => api.updateDue(d.id, { status: "Paid" }))}>Mark paid → issue receipt</button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {dues.length === 0 && <div className="empty">No dues recorded yet.</div>}
+                </div>
+
+                <div className="card">
+                  <h2>Suggestion Box</h2>
+                  <p className="sub">Ideas from owners &amp; tenants — post with your name, or anonymously.</p>
+                  <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createSuggestion(sgForm)).then(() => setSgForm({ ...sgForm, title: "" })); }}>
+                    <input className="full" placeholder="Your suggestion *" required value={sgForm.title} onChange={e => setSgForm({ ...sgForm, title: e.target.value })} />
+                    <input placeholder="Your name (e.g. Ramesh Gupta, B-402)" disabled={sgForm.anonymous} value={sgForm.by} onChange={e => setSgForm({ ...sgForm, by: e.target.value })} />
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                      <input type="checkbox" checked={sgForm.anonymous} onChange={e => setSgForm({ ...sgForm, anonymous: e.target.checked })} /> Post anonymously
+                    </label>
+                    <button className="btn" type="submit">Add suggestion</button>
+                  </form>
+                  {suggestions.map(s => (
+                    <div className="item" key={s.id}>
+                      <div className="item-head"><h3>{s.title}</h3><span className={pillClass(s.status)}>{s.status}</span></div>
+                      <div className="meta">{s.by} · {fmtDate(s.createdAt)}</div>
+                      {role === "rwa_admin" && s.status === "Open" && (
+                        <div className="actions"><button className="btn small" onClick={() => act(() => api.updateSuggestion(s.id, { status: "Under review" }))}>Mark under review</button></div>
+                      )}
+                    </div>
+                  ))}
+                  {suggestions.length === 0 && <div className="empty">No suggestions yet.</div>}
+                </div>
+              </>
             )}
           </>
         )}

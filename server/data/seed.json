@@ -96,5 +96,24 @@
   "visitors": [
     { "id": "v1", "name": "Kiran Yadav", "purpose": "Delivery — Amazon", "hostFlat": "B-402", "status": "Inside", "inAt": "2026-12-24T10:20:00.000Z" },
     { "id": "v2", "name": "Mohd. Salim", "purpose": "Plumber visit", "hostFlat": "A-103", "status": "Expected", "inAt": null }
+  ],
+  "flats": [
+    { "id": "f1", "flat": "A-101", "config": "2 BHK", "owner": "Ramesh Gupta", "occupantType": "Owner", "tenant": "-", "status": "Owner Occupied", "parking": "P-A101" },
+    { "id": "f2", "flat": "A-103", "config": "2 BHK", "owner": "Sunita Sharma", "occupantType": "Owner", "tenant": "-", "status": "Owner Occupied", "parking": "P-A103" },
+    { "id": "f3", "flat": "B-402", "config": "3 BHK", "owner": "Vikram Mehta", "occupantType": "Tenant", "tenant": "Rohit Jain", "status": "Tenant Occupied", "parking": "P-B402" },
+    { "id": "f4", "flat": "B-505", "config": "2 BHK", "owner": "Kavita Singh", "occupantType": "Vacant", "tenant": "-", "status": "Vacant — Handovered, not occupied", "parking": "—" },
+    { "id": "f5", "flat": "C-701", "config": "3 BHK", "owner": "Urban Nest Developers", "occupantType": "Vacant", "tenant": "-", "status": "Vacant — Booked, not handed over", "parking": "—" },
+    { "id": "f6", "flat": "C-802", "config": "2 BHK", "owner": "Harpreet Gill", "occupantType": "Vacant", "tenant": "-", "status": "Vacant — Not booked / returned / lapsed", "parking": "—" },
+    { "id": "f7", "flat": "D-1101", "config": "1 BHK", "owner": "Anil Yadav", "occupantType": "Tenant", "tenant": "Neha Verma", "status": "Tenant Occupied", "parking": "P-D1101" }
+  ],
+  "dues": [
+    { "id": "d1", "flat": "B-402", "resident": "Vikram Mehta / Rohit Jain", "amount": 4500, "month": "Dec 2026", "status": "Paid", "dueDate": "2026-12-10", "receiptNo": "RS-2026-1042", "paidAt": "2026-12-08T11:30:00.000Z" },
+    { "id": "d2", "flat": "A-101", "resident": "Ramesh Gupta", "amount": 4500, "month": "Dec 2026", "status": "Paid", "dueDate": "2026-12-10", "receiptNo": "RS-2026-1043", "paidAt": "2026-12-09T09:15:00.000Z" },
+    { "id": "d3", "flat": "A-103", "resident": "Sunita Sharma", "amount": 4500, "month": "Dec 2026", "status": "Overdue", "dueDate": "2026-12-10", "receiptNo": null, "paidAt": null },
+    { "id": "d4", "flat": "D-1101", "resident": "Anil Yadav / Neha Verma", "amount": 3200, "month": "Dec 2026", "status": "Pending", "dueDate": "2026-12-10", "receiptNo": null, "paidAt": null }
+  ],
+  "suggestions": [
+    { "id": "sg1", "title": "Solar lights in the central park path", "by": "Priya Nair (C-701)", "anonymous": false, "status": "Open", "createdAt": "2026-12-22T16:00:00.000Z" },
+    { "id": "sg2", "title": "Dedicated evening slot for senior citizens in the lift lobby seating", "by": "Anonymous resident", "anonymous": true, "status": "Under review", "createdAt": "2026-12-23T17:40:00.000Z" }
   ]
 }

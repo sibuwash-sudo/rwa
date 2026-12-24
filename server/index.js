@@ -34,6 +34,10 @@ app.get("/api/stats", wrap((req, res) => {
     availableProviders: db.services.filter(s => s.available).length,
     bookings: db.bookings.length,
     expectedVisitors: db.visitors.filter(v => v.status === "Expected").length,
+    totalFlats: (db.flats || []).length,
+    vacantFlats: (db.flats || []).filter(f => f.occupantType === "Vacant").length,
+    pendingDues: (db.dues || []).filter(d => d.status !== "Paid").length,
+    pendingDuesAmount: (db.dues || []).filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0),
   });
 }));
 
@@ -123,6 +127,67 @@ app.patch("/api/visitors/:id", wrap((req, res) => {
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["status"]));
   if (item.status === "Inside") item.inAt = new Date().toISOString();
+  saveDB(db); res.json(item);
+}));
+
+// ---------- flats registry (ownership / tenants / vacancy / parking) ----------
+const VACANT_STATUSES = [
+  "Vacant — Handovered, not occupied",
+  "Vacant — Booked, not handed over",
+  "Vacant — Not booked / returned / lapsed",
+];
+app.get("/api/flats", wrap((req, res) => res.json(loadDB().flats || [])));
+app.post("/api/flats", wrap((req, res) => {
+  if (!req.body?.flat) return res.status(400).json({ error: "flat is required" });
+  const db = loadDB(); db.flats ||= [];
+  const item = { id: uid("f"), config: "2 BHK", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "—",
+    ...body(req, ["flat", "config", "owner", "occupantType", "tenant", "status", "parking"]) };
+  db.flats.unshift(item); saveDB(db); res.status(201).json(item);
+}));
+app.patch("/api/flats/:id", wrap((req, res) => {
+  const db = loadDB();
+  const item = (db.flats || []).find(x => x.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  Object.assign(item, body(req, ["owner", "occupantType", "tenant", "status", "parking", "config"]));
+  saveDB(db); res.json(item);
+}));
+
+// ---------- RWA dues (record / payment / receipt / reminders) ----------
+app.get("/api/dues", wrap((req, res) => res.json(loadDB().dues || [])));
+app.post("/api/dues", wrap((req, res) => {
+  if (!req.body?.flat || !req.body?.amount) return res.status(400).json({ error: "flat and amount are required" });
+  const db = loadDB(); db.dues ||= [];
+  const item = { id: uid("d"), month: "Dec 2026", status: "Pending", resident: "", dueDate: "", receiptNo: null, paidAt: null,
+    ...body(req, ["flat", "resident", "amount", "month", "dueDate"]) };
+  db.dues.unshift(item); saveDB(db); res.status(201).json(item);
+}));
+app.patch("/api/dues/:id", wrap((req, res) => {
+  const db = loadDB();
+  const item = (db.dues || []).find(x => x.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  Object.assign(item, body(req, ["status", "amount", "month", "dueDate", "resident"]));
+  if (item.status === "Paid" && !item.receiptNo) {
+    item.receiptNo = "RS-2026-" + String(1044 + db.dues.filter(d => d.receiptNo).length);
+    item.paidAt = new Date().toISOString();
+  }
+  saveDB(db); res.json(item);
+}));
+
+// ---------- suggestion box ----------
+app.get("/api/suggestions", wrap((req, res) => res.json(loadDB().suggestions || [])));
+app.post("/api/suggestions", wrap((req, res) => {
+  if (!req.body?.title) return res.status(400).json({ error: "title is required" });
+  const db = loadDB(); db.suggestions ||= [];
+  const anonymous = !!req.body.anonymous;
+  const item = { id: uid("sg"), status: "Open", createdAt: new Date().toISOString(), anonymous,
+    title: req.body.title, by: anonymous ? "Anonymous resident" : (req.body.by || "Resident") };
+  db.suggestions.unshift(item); saveDB(db); res.status(201).json(item);
+}));
+app.patch("/api/suggestions/:id", wrap((req, res) => {
+  const db = loadDB();
+  const item = (db.suggestions || []).find(x => x.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  Object.assign(item, body(req, ["status"]));
   saveDB(db); res.json(item);
 }));
 

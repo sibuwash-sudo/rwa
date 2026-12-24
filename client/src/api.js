@@ -25,4 +25,13 @@ export const api = {
   visitors: () => req("/api/visitors"),
   createVisitor: (b) => req("/api/visitors", { method: "POST", body: JSON.stringify(b) }),
   updateVisitor: (id, b) => req(`/api/visitors/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  flats: () => req("/api/flats"),
+  createFlat: (b) => req("/api/flats", { method: "POST", body: JSON.stringify(b) }),
+  updateFlat: (id, b) => req(`/api/flats/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  dues: () => req("/api/dues"),
+  createDue: (b) => req("/api/dues", { method: "POST", body: JSON.stringify(b) }),
+  updateDue: (id, b) => req(`/api/dues/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  suggestions: () => req("/api/suggestions"),
+  createSuggestion: (b) => req("/api/suggestions", { method: "POST", body: JSON.stringify(b) }),
+  updateSuggestion: (id, b) => req(`/api/suggestions/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
 };

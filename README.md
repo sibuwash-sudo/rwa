@@ -2,15 +2,20 @@
 
 **Apki society, hamari seva.**
 
-RWA Sewa is one platform that combines **society/RWA management** and **resident services**:
+RWA Sewa is one platform that combines **society/RWA management** and **resident services**,
+built from the founder's original idea — see [`docs/ORIGINAL_IDEA.md`](docs/ORIGINAL_IDEA.md)
+and how every point maps into the product in [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md).
 
-- **For RWAs / committees** — complaints tracking, notice board, gate & visitor management
-- **For residents** — raise complaints, see notices, pre-intimate visitors, book trusted local help
-- **For service providers** — list your trade (electrician, plumber, maid, AC tech, doctor…), receive bookings
+One platform, experiences for: **RWA committee · flat owners · tenants/occupants · flat managers ·
+property dealers · gig workers · service providers** — plus a virtual cybercafé (print & deliver).
+
+- **For RWAs** — flat registry (ownership/tenants/vacancy), dues + receipts + reminders, parking passes, duty roster, notices, gate visitors
+- **For owners & tenants** — complaints (electrical, plumbing, civil, cleaning, lift, nuisance), rent/deposit tracking, verification docs, reports, suggestion box, daily-needs services
+- **For gig workers & providers** — job feed, duty updates, tips, ratings, direct bookings across societies
 
 > Name finalized: **RWA Sewa**
 
-## Project status — full-stack scaffold (v0.1)
+## Project status — full-stack scaffold (v0.2)
 
 A runnable foundation, ready to extend — not yet a production launch.
 
@@ -55,9 +60,10 @@ Full design: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · Database plan: [`
 ## Demo experience
 
 The app ships with a demo society — *Green Valley Heights, Dwarka, Delhi* — and seed complaints,
-notices, providers, a booking and visitors. Everything you click (raise a complaint, post a notice
-as RWA Admin, book a provider, pre-intimate a visitor) is saved by the API to
-`server/data/db.json` (git-ignored; delete it to reseed).
+notices, providers, a booking, visitors, a flat registry (incl. all 3 vacant states), a dues ledger
+with receipts, and suggestions. Everything you click (raise a complaint, post a notice as RWA Admin,
+book a provider, pre-intimate a visitor, add a flat, mark a due paid → receipt issued) is saved by
+the API to `server/data/db.json` (git-ignored; delete it to reseed).
 
 Switch the **Viewing as** role at the top — Resident / RWA Admin / Service Provider — to see the
 actions each role gets. Real login/auth is the next milestone (see roadmap).
