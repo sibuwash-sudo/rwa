@@ -10,13 +10,43 @@ delete process.env.SUPABASE_URL;
 const DB_FILE = path.join(__dirname, "..", "data", "db.json");
 try { fs.unlinkSync(DB_FILE); } catch { /* none */ }
 
+const http = require("http");
 const app = require("../app");
-let server, base;
+let server, base, tokenServer;
+
+// Fake Google token endpoint. The code decides which identity it returns.
+const fakeIdentity = (code) => ({
+  "new-person": { sub: "g-new-1", email: "new.person@gmail.com", email_verified: true, name: "Neha Gupta" },
+  "returning-owner": { sub: "g-owner-1", email: "linked.owner@gmail.com", email_verified: true, name: "Linked Owner" },
+  "unverified": { sub: "g-bad-1", email: "fake@gmail.com", email_verified: false, name: "Fake" },
+  "disabled": { sub: "g-dis-1", email: "disabled.person@gmail.com", email_verified: true, name: "Disabled" },
+}[code]);
+function fakeIdToken(claims) {
+  const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const aud = process.env.GOOGLE_CLIENT_ID;
+  return `${b({ alg: "RS256" })}.${b({ iss: "https://accounts.google.com", aud, exp: Math.floor(Date.now() / 1000) + 300, ...claims })}.sig`;
+}
 before(async () => {
+  tokenServer = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", c => { raw += c; });
+    req.on("end", () => {
+      const code = new URLSearchParams(raw).get("code");
+      const claims = fakeIdentity(code);
+      if (!claims) { res.writeHead(400, { "Content-Type": "application/json" }); return res.end("{}"); }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ id_token: fakeIdToken(claims), access_token: "unused" }));
+    });
+  });
+  await new Promise((resolve) => tokenServer.listen(0, "127.0.0.1", resolve));
+  process.env.GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";
+  process.env.GOOGLE_CLIENT_SECRET = "test-google-secret-not-real";
+  process.env.GOOGLE_TOKEN_URL = `http://127.0.0.1:${tokenServer.address().port}/token`;
+  process.env.PUBLIC_URL = "https://rwasewa.example";
   await new Promise((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => { server.close(); try { fs.unlinkSync(DB_FILE); } catch {} });
+after(() => { server.close(); tokenServer.close(); try { fs.unlinkSync(DB_FILE); } catch {} });
 
 // Minimal cookie-jar client.
 function client() {
@@ -219,4 +249,123 @@ test("password change requires the current password and a minimum length", async
   assert.equal((await c.req("POST", "/api/auth/password", { current: USERS.provider[1], new: "Brand-New-1" })).status, 200);
   assert.equal((await client().req("POST", "/api/auth/login", { username: "provider", password: "Brand-New-1" })).status, 200);
   await client().req("POST", "/api/auth/login", { username: "provider", password: USERS.provider[1] }); // keep demo login state sane
+});
+
+// ---------- Continue with Google ----------
+// Cookie jar that keeps several cookies and does not follow redirects.
+function jar() {
+  const cookies = {};
+  return {
+    cookies,
+    async go(method, url, json) {
+      const res = await fetch(base + url, {
+        method, redirect: "manual",
+        headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(Object.keys(cookies).length ? { Cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") } : {}) },
+        body: json !== undefined ? JSON.stringify(json) : undefined,
+      });
+      for (const sc of res.headers.getSetCookie()) {
+        const [pair] = sc.split(";");
+        const i = pair.indexOf("=");
+        const name = pair.slice(0, i).trim(), value = pair.slice(i + 1);
+        if (/Max-Age=0/.test(sc) || value === "") delete cookies[name]; else cookies[name] = value;
+      }
+      const data = await res.json().catch(() => null);
+      return { status: res.status, location: res.headers.get("location"), data };
+    },
+  };
+}
+// Runs the Google redirect: start → callback with the given fake Google code.
+async function googleSignIn(j, code) {
+  const start = await j.go("GET", "/api/auth/google/start");
+  assert.equal(start.status, 302);
+  const u = new URL(start.location);
+  assert.equal(u.origin, "https://accounts.google.com");
+  assert.equal(u.searchParams.get("client_id"), process.env.GOOGLE_CLIENT_ID);
+  assert.equal(u.searchParams.get("redirect_uri"), "https://rwasewa.example/api/auth/google/callback");
+  assert.match(u.searchParams.get("scope"), /openid/);
+  return j.go("GET", `/api/auth/google/callback?code=${code}&state=${u.searchParams.get("state")}`);
+}
+
+test("Google sign-in is public and refuses a callback without the matching state cookie", async () => {
+  const j = jar();
+  const r = await j.go("GET", "/api/auth/google/callback?code=new-person&state=forged");
+  assert.equal(r.status, 302);
+  assert.equal(r.location, "/login?error=google_state");
+  assert.equal((await j.go("GET", "/api/auth/google/pending")).status, 401, "no sign-up without Google");
+  assert.equal((await j.go("POST", "/api/auth/google/complete", { name: "x", role: "owner", flat: "A-1" })).status, 401);
+});
+
+test("a new Google person chooses a role, waits as pending, and sees no resident data until approved", async () => {
+  const j = jar();
+  const r = await googleSignIn(j, "new-person");
+  assert.equal(r.location, "/login?step=complete", "new people go to the sign-up step");
+  const form = await j.go("GET", "/api/auth/google/pending");
+  assert.equal(form.data.email, "new.person@gmail.com");
+  assert.ok(!form.data.roles.includes("rwa_admin"), "committee role is never self-selected");
+  assert.equal((await j.go("POST", "/api/auth/google/complete", { name: "Neha", role: "rwa_admin" })).status, 400);
+  assert.equal((await j.go("POST", "/api/auth/google/complete", { name: "Neha", role: "owner" })).status, 400, "owners need a flat");
+  const done = await j.go("POST", "/api/auth/google/complete", { name: "Neha Gupta", role: "owner", flat: "a-201", phone: "9876500001" });
+  assert.equal(done.status, 201);
+  assert.equal(done.data.user.role, "pending");
+  assert.equal(done.data.user.roleLabel, "Awaiting approval");
+  assert.equal(done.data.user.requestedRole, "owner");
+  assert.deepEqual(done.data.permissions, []);
+  assert.equal(done.data.user.passwordHash, undefined);
+  // Signed in, but nothing else is open.
+  assert.equal((await j.go("GET", "/api/auth/me")).data.user.role, "pending");
+  for (const url of ["/api/complaints", "/api/dues", "/api/visitors", "/api/flats", "/api/users", "/api/notices"]) {
+    assert.equal((await j.go("GET", url)).status, 403, `${url} must be closed to pending users`);
+  }
+  assert.equal((await j.go("GET", "/api/stats")).status, 200, "public aggregate stats still open");
+  // The sign-up cookie is single-use.
+  assert.equal((await j.go("GET", "/api/auth/google/pending")).status, 401);
+});
+
+test("the committee approves a pending Google user; their role then applies at once", async () => {
+  const committee = await login(...USERS.committee);
+  const list = await committee.req("GET", "/api/users");
+  const pending = list.data.find(u => u.email === "new.person@gmail.com");
+  assert.ok(pending, "pending user is listed for approval");
+  assert.equal(pending.requestedRole, "owner");
+  const approved = await committee.req("PATCH", `/api/users/${pending.id}`, { role: "owner", flat: "A-201" });
+  assert.equal(approved.status, 200);
+  const j = jar();
+  const r = await googleSignIn(j, "new-person");
+  assert.equal(r.location, "/app", "a known Google account goes straight to the dashboard");
+  const me = await j.go("GET", "/api/auth/me");
+  assert.equal(me.data.user.role, "owner");
+  assert.equal(me.data.user.flat, "A-201");
+  assert.equal((await j.go("GET", "/api/complaints")).status, 200);
+});
+
+test("a Google email that matches an existing account signs in to that account", async () => {
+  const committee = await login(...USERS.committee);
+  const made = await committee.req("POST", "/api/users", { name: "Linked Owner", username: "linked.owner", role: "owner", flat: "C-301", password: "Linked@2026", email: "Linked.Owner@gmail.com" });
+  assert.equal(made.status, 201);
+  assert.equal((await committee.req("POST", "/api/users", { name: "Copy", username: "copy.owner", role: "owner", flat: "C-302", password: "Copy@2026", email: "linked.owner@gmail.com" })).status, 409, "one email, one account");
+  const j = jar();
+  const r = await googleSignIn(j, "returning-owner");
+  assert.equal(r.location, "/app");
+  assert.equal((await j.go("GET", "/api/auth/me")).data.user.flat, "C-301");
+});
+
+test("unverified Google emails, disabled accounts and bad codes are refused", async () => {
+  const j = jar();
+  assert.equal((await googleSignIn(j, "unverified")).location, "/login?error=google_failed");
+  assert.equal((await googleSignIn(j, "not-a-real-code")).location, "/login?error=google_failed");
+  const committee = await login(...USERS.committee);
+  const u = await committee.req("POST", "/api/users", { name: "Disabled", username: "disabled.person", role: "tenant", flat: "D-1", password: "Disabled@2026", email: "disabled.person@gmail.com" });
+  await committee.req("PATCH", `/api/users/${u.data.id}`, { active: false });
+  assert.equal((await googleSignIn(jar(), "disabled")).location, "/login?error=disabled");
+});
+
+test("Google sign-in is off until the client id and secret are set (login page still works)", async () => {
+  const saved = process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_ID;
+  try {
+    const r = await jar().go("GET", "/api/auth/google/start");
+    assert.equal(r.location, "/login?error=google_off");
+    assert.equal((await client().req("POST", "/api/auth/login", { username: "owner", password: USERS.owner[1] })).status, 200);
+  } finally { process.env.GOOGLE_CLIENT_ID = saved; }
 });

@@ -128,9 +128,12 @@ function saveFile(db) {
 // rows only, so they are replaced by the seeded demo accounts. Idempotent.
 // Returns true when it changed the document, so the caller can persist the migration once.
 function ensureUsers(db) {
-  if (!Array.isArray(db.users) || db.users.some(u => !u.passwordHash)) {
+  // Accounts created by Google sign-in have no passwordHash but have a googleSub: they are kept.
+  const isLegacy = (u) => !u.passwordHash && !u.googleSub;
+  if (!Array.isArray(db.users) || db.users.some(isLegacy)) {
     const seed = seedDB();
-    db.users = seed.users;
+    const googleUsers = (Array.isArray(db.users) ? db.users : []).filter(u => u.googleSub);
+    db.users = [...seed.users, ...googleUsers];
     // Link demo listings to their provider accounts, so the provider login sees its bookings.
     for (const svc of db.services || []) {
       const seeded = (seed.services || []).find(x => x.id === svc.id);

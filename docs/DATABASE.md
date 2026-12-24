@@ -103,7 +103,8 @@ Never commit keys. Keep them in `.env` (git-ignored) or in Vercel's environment 
 ## Users and sessions (added with sign-in)
 
 - `users` is an array in the same document: `id`, `name`, `username`, `role`, `flat`, `phone` (stored, always returned masked), `active`, `passwordHash` (scrypt), `sessionVersion`.
+- Google accounts add `email` (lowercased, unique), `googleSub` (Google's stable id), `requestedRole` and `requestedAt`. They have no `passwordHash`. A Google sign-up starts with `role: "pending"`, which has no permissions until the committee approves it.
 - Sessions are signed cookies. Nothing is stored per session in the database. See [`AUTH.md`](AUTH.md).
-- Documents from before sign-in have `users` without `passwordHash`. `ensureUsers` in `server/db.js` replaces them with the demo accounts once and saves the result. Services gain `ownerId`, which links a provider account to its listing. Bookings gain `flat`.
+- Documents from before sign-in have `users` without `passwordHash`. `ensureUsers` in `server/db.js` replaces them with the demo accounts once and saves the result. Accounts with a `googleSub` are kept. Services gain `ownerId`, which links a provider account to its listing. Bookings gain `flat`.
 - No schema change in Supabase: the `app_state` row shape is unchanged.
 

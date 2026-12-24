@@ -153,7 +153,13 @@ function signToken(uid, v = 0) {
   const sig = crypto.createHmac("sha256", secret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
-function readToken(token) {
+// Generic signed, expiring payload (used for session tokens and Google sign-in state).
+function signData(data, ttlMs) {
+  const payload = b64(JSON.stringify({ ...data, exp: Date.now() + ttlMs }));
+  const sig = crypto.createHmac("sha256", secret()).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+function readData(token) {
   if (typeof token !== "string" || !token.includes(".")) return null;
   const [payload, sig] = token.split(".");
   const expected = crypto.createHmac("sha256", secret()).update(payload).digest("base64url");
@@ -161,9 +167,13 @@ function readToken(token) {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (!data.uid || !data.exp || data.exp < Date.now()) return null;
+    if (!data.exp || data.exp < Date.now()) return null;
     return data;
   } catch { return null; }
+}
+function readToken(token) {
+  const data = readData(token);
+  return data && data.uid ? data : null;
 }
 
 function parseCookies(header) {
@@ -186,10 +196,14 @@ function clearCookie() {
 }
 
 // Public view of a user: never includes passwordHash.
+// A Google sign-up waits in role "pending" (no permissions) until the committee assigns a role.
 function publicUser(u) {
+  const pending = u.role === "pending";
   return {
     id: u.id, name: u.name, username: u.username, role: u.role,
-    roleLabel: ROLES[u.role]?.label || u.role, flat: u.flat || "-", active: u.active !== false,
+    roleLabel: pending ? "Awaiting approval" : (ROLES[u.role]?.label || u.role),
+    flat: u.flat || "-", active: u.active !== false,
+    email: u.email || "", requestedRole: u.requestedRole || null,
   };
 }
 
@@ -212,6 +226,6 @@ module.exports = {
   COOKIE, ROLES, UPCOMING_ROLES, LIVE_ROLE_IDS, PERMS,
   permissionsFor, can, canAny,
   hashPassword, verifyPassword,
-  authConfigured, signToken, readToken, parseCookies, sessionCookie, clearCookie,
+  authConfigured, signToken, readToken, signData, readData, parseCookies, sessionCookie, clearCookie,
   publicUser, throttleKey, isThrottled, recordFailure, clearFailures,
 };

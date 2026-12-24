@@ -9,12 +9,16 @@ const ROLE_OPTIONS = [
   { id: "service_provider", label: "Service provider" },
   { id: "gig_worker", label: "Guard / gig worker" },
 ];
-const EMPTY = { name: "", username: "", role: "owner", flat: "", password: "", phone: "" };
+const EMPTY = { name: "", username: "", role: "owner", flat: "", password: "", phone: "", email: "" };
+const roleLabel = (id) => ROLE_OPTIONS.find(r => r.id === id)?.label || id;
 
 export default function UsersRoles({ users, onChanged, onError, me }) {
   const [form, setForm] = useState(EMPTY);
   const [msg, setMsg] = useState("");
   const [roles, setRoles] = useState([]);
+  const [approveFlat, setApproveFlat] = useState({});
+  const pending = users.filter(u => u.role === "pending");
+  const people = users.filter(u => u.role !== "pending");
   const needsFlat = form.role === "owner" || form.role === "tenant";
 
   useEffect(() => { api.auth.roles().then(d => setRoles(d.roles)).catch(() => {}); }, []);
@@ -45,18 +49,44 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
           {needsFlat && <input placeholder="Flat (e.g. A-103) *" required value={form.flat} onChange={e => setForm({ ...form, flat: e.target.value })} />}
           <input placeholder="Temporary password * (8+ characters)" required minLength={8} type="text" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
           <input placeholder="Mobile (stored; shown masked)" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
+          <input placeholder="Google email (optional, lets them use Continue with Google)" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
           <button className="btn" type="submit">Add user</button>
         </form>
         {msg && <p className="sub" style={{ marginTop: 10 }}>{msg}</p>}
 
-        {users.map(u => (
+        {pending.length > 0 && (
+          <div className="item" style={{ borderColor: "var(--amber)" }}>
+            <h3>Waiting for approval ({pending.length})</h3>
+            <p className="sub" style={{ margin: "4px 0 10px" }}>These people signed in with Google and picked a role. They see nothing until you approve. Check the name, email and flat before you approve.</p>
+            {pending.map(u => {
+              const needsFlat = u.requestedRole === "owner" || u.requestedRole === "tenant";
+              const flat = approveFlat[u.id] ?? (u.flat && u.flat !== "-" ? u.flat : "");
+              return (
+                <div className="item" key={u.id}>
+                  <div className="item-head">
+                    <h3>{u.name} <span className="meta">· {u.email}</span></h3>
+                    <span className="pill">{roleLabel(u.requestedRole)}</span>
+                  </div>
+                  <div className="meta">Requested {needsFlat ? `flat ${u.flat || "—"}` : "no flat"} · Mobile {u.phone || "—"}</div>
+                  <div className="actions">
+                    {needsFlat && <input placeholder="Flat (e.g. A-103)" value={flat} onChange={e => setApproveFlat({ ...approveFlat, [u.id]: e.target.value })} />}
+                    <button className="btn small" onClick={() => run(() => api.updateUser(u.id, { role: u.requestedRole, flat: needsFlat ? flat : "-" }), `${u.name} approved as ${roleLabel(u.requestedRole)}.`)}>Approve</button>
+                    <button className="btn small secondary" onClick={() => run(() => api.updateUser(u.id, { active: false }), `${u.name}'s request was declined.`)}>Decline</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {people.map(u => (
           <div className="item" key={u.id}>
             <div className="item-head">
               <h3>{u.name} <span className="meta">· @{u.username}</span></h3>
               <span className={u.active ? "pill done" : "pill high"}>{u.active ? "Active" : "Disabled"}</span>
             </div>
             <div className="meta">
-              {u.roleLabel} · Flat {u.flat || "-"} · Contact {u.phone || "—"}
+              {u.roleLabel} · Flat {u.flat || "-"} · Contact {u.phone || "—"}{u.email ? ` · ${u.email}` : ""}
             </div>
             {u.id !== me.id && (
               <div className="actions">
@@ -70,7 +100,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
             )}
           </div>
         ))}
-        {users.length === 0 && <div className="empty">No users yet.</div>}
+        {people.length === 0 && pending.length === 0 && <div className="empty">No users yet.</div>}
       </div>
 
       <div className="card">
