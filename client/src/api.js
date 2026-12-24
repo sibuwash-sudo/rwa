@@ -1,7 +1,8 @@
 // RWA Sewa client — relative /api URLs so the same build works
 // in dev (Vite proxy) and production (server serves client/dist).
+const BASE = import.meta.env.VITE_API_BASE_URL || "";
 async function req(path, options = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(BASE + path, {
     headers: { "Content-Type": "application/json" },
     ...options,
   });

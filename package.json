@@ -2,7 +2,7 @@
   "name": "rwa-sewa",
   "version": "0.1.0",
   "private": true,
-  "description": "RWA Sewa — RWA management + resident services in one platform",
+  "description": "RWA Sewa \u2014 RWA management + resident services in one platform",
   "scripts": {
     "install:all": "npm install && npm --prefix server install && npm --prefix client install",
     "dev:server": "node server/index.js",
@@ -12,5 +12,9 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2"
   }
 }
