@@ -4,7 +4,7 @@ const express = require("express");
 const cors = require("cors");
 const fs = require("fs");
 const path = require("path");
-const { loadDB, saveDB, uid } = require("./db");
+const { loadDB, saveDB, uid, dbStatus } = require("./db");
 
 const app = express();
 
@@ -49,7 +49,7 @@ function maskPhonesDeep(obj) {
 }
 
 // ---------- health & stats ----------
-app.get("/api/health", (req, res) => res.json({ ok: true, name: "RWA Sewa", version: "0.1.0", time: new Date().toISOString() }));
+app.get("/api/health", (req, res) => res.json({ ok: true, name: "RWA Sewa", version: "0.1.0", time: new Date().toISOString(), db: dbStatus() }));
 
 app.get("/api/stats", wrap(async (req, res) => {
   const db = await loadDB();

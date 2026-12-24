@@ -30,18 +30,21 @@ let DB_PATH = path.join(DATA_DIR, "db.json");
 const ROW_ID = 1;
 const REQUEST_TIMEOUT_MS = 8000;
 
-const cache = { db: null, at: 0, source: null };
+const cache = { db: null, at: 0, source: null, lastError: null };
 
 // ---------- config ----------
+// Env values are trimmed: a stray space or newline pasted into a host's settings would
+// otherwise make every Supabase request fail and silently use the file fallback.
 function supabaseConfig() {
-  const url = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+  const env = (name) => (process.env[name] || "").trim();
+  const url = env("SUPABASE_URL").replace(/\/+$/, "");
   // Server-side key: service role / secret key preferred. Publishable/anon keys are
   // accepted only for local testing against an RLS policy that allows them.
   const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_SECRET_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    env("SUPABASE_SERVICE_ROLE_KEY") ||
+    env("SUPABASE_SECRET_KEY") ||
+    env("SUPABASE_ANON_KEY") ||
+    env("SUPABASE_PUBLISHABLE_KEY") ||
     "";
   return url && key ? { url, key } : null;
 }
@@ -133,9 +136,10 @@ async function loadDB() {
         data = seedDB();                 // first load: row missing or data = {}
         await sbPutDocument(cfg, data);
       }
-      cache.db = data; cache.at = Date.now(); cache.source = "supabase";
+      cache.db = data; cache.at = Date.now(); cache.source = "supabase"; cache.lastError = null;
       return data;
     } catch (e) {
+      cache.lastError = String(e.message).slice(0, 160);
       console.error("[db] Supabase load failed, using file fallback:", e.message);
     }
   }
@@ -152,9 +156,10 @@ async function saveDB(db) {
   if (cfg) {
     try {
       await sbPutDocument(cfg, db);
-      cache.source = "supabase";
+      cache.source = "supabase"; cache.lastError = null;
       return;
     } catch (e) {
+      cache.lastError = String(e.message).slice(0, 160);
       console.error("[db] Supabase save failed, writing file fallback:", e.message);
     }
   }
@@ -163,13 +168,13 @@ async function saveDB(db) {
   cache.source = "file";
 }
 
-// Which store served the last load/save: "supabase" | "file" | null (diagnostics only).
-function dbSource() {
-  return cache.source;
+// Diagnostics for /api/health. Never includes keys; lastError is a truncated server message.
+function dbStatus() {
+  return { store: cache.source, supabaseConfigured: !!supabaseConfig(), lastError: cache.lastError };
 }
 
 function uid(prefix) {
   return prefix + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-module.exports = { loadDB, saveDB, uid, dbSource };
+module.exports = { loadDB, saveDB, uid, dbStatus };
