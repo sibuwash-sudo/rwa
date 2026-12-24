@@ -275,6 +275,10 @@ app.patch("/api/meters/:id", wrap(async (req, res) => {
 // ---------- serve built client in production ----------
 const clientDist = path.join(__dirname, "..", "client", "dist");
 if (fs.existsSync(clientDist)) {
+  app.get(["/app", "/app/*"], (req, res, next) => {
+    const shell = path.join(clientDist, "app", "index.html");
+    return fs.existsSync(shell) ? res.sendFile(shell) : next();
+  });
   app.use(express.static(clientDist));
   app.get("*", (req, res, next) => {
     if (req.path.startsWith("/api")) return next();
