@@ -1,13 +1,66 @@
-# RWA Sewa — Database plan
+# RWA Sewa — Database
 
-## Now (scaffold)
+## Current design: one JSON document in Supabase
 
-`server/db.js` reads/writes `server/data/db.json` (created from `server/data/seed.json` on first run).
-Perfect for a single-server demo; not safe for concurrent/multi-instance use. `db.json` is git-ignored.
+The API keeps the whole app state as one JSON document (shape: `server/data/seed.json`).
+`server/db.js` stores it in Supabase and falls back to a local JSON file.
 
-## Next: Supabase / Postgres
+### Supabase table
 
-Move each JSON collection to a table. Suggested schema:
+```sql
+-- public.app_state (already created in project ghzkbirmwoypelqmiuxq, eu-west-1)
+create table public.app_state (
+  id         integer primary key,
+  data       jsonb   not null,
+  updated_at timestamptz default now()
+);
+insert into public.app_state (id, data) values (1, '{}'::jsonb);  -- seeded on first API load
+```
+
+- Row `id = 1` holds the document. On first load (row missing, or `data = {}`) the API
+  seeds it from `server/data/seed.json`.
+- RLS is enabled. The API uses the **service role / secret key** from the server environment,
+  which bypasses RLS. Never ship that key to the browser.
+
+### Environment variables
+
+| Variable | Where | Purpose |
+|---|---|---|
+| `SUPABASE_URL` | Vercel (Production) | `https://<project-ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Vercel (Production, secret) | Server key (`sb_secret_…` or legacy JWT). Used for `apikey`. |
+| `DB_CACHE_TTL_MS` | optional | Serve reads from memory for this many ms. Default `0` (always re-read the store). |
+
+`SUPABASE_SECRET_KEY`, `SUPABASE_ANON_KEY` and `SUPABASE_PUBLISHABLE_KEY` are accepted as
+fallbacks, but only for local testing. Supabase mode turns on only when `SUPABASE_URL` and one key are set.
+
+### Request shape (PostgREST)
+
+| Operation | Request |
+|---|---|
+| Read | `GET {SUPABASE_URL}/rest/v1/app_state?id=eq.1&select=data` |
+| Write (upsert) | `POST {SUPABASE_URL}/rest/v1/app_state?on_conflict=id` with `Prefer: resolution=merge-duplicates,return=minimal`, body `[{"id":1,"data":{…}}]` |
+
+Headers: `apikey: <key>` always. `Authorization: Bearer <key>` is sent only for legacy JWT keys.
+`sb_secret_` / `sb_publishable_` keys are not JWTs and go in `apikey` only.
+
+### Behaviour
+
+- **Load:** Supabase first. Missing row or `data = {}` → seed + upsert.
+- **Save:** whole document upserted to Supabase.
+- **Fallback:** any Supabase error (network, timeout after 8 s, non-2xx) is logged as
+  `[db] Supabase … failed, …` and the call uses the file store. The API never crashes because of the database.
+  - File store: `server/data/db.json` locally (git-ignored); `/tmp/rwa-sewa-db.json` on read-only serverless filesystems.
+  - Without Supabase env vars the app runs in file mode only (local dev default).
+- **Cache:** the last document this process loaded or saved. Reads use it only within `DB_CACHE_TTL_MS`.
+- **Writes within one process** are serialised by `server/app.js` (`wrap`), so concurrent POSTs do not overwrite each other.
+
+### Known limitations (pilot scope)
+
+- Each write replaces the whole document. Two serverless instances writing at the same moment can overwrite each other (last write wins).
+  Fix when traffic needs it: one table per collection (schema below), or a Postgres RPC that does the change atomically.
+- Falling back to the file store during a Supabase outage means the file and Supabase can briefly diverge until the next successful write.
+
+## Target schema (next step: one table per collection)
 
 ```sql
 societies   (id, name, area, city, towers, flats, created_at)
@@ -19,6 +72,16 @@ bookings    (id, service_id, society_id, booked_by, slot, status, created_at)
 visitors    (id, society_id, name, purpose, host_flat, status, in_at, created_at)
 ```
 
-Migration path: replace the bodies of `loadDB`/`saveDB` in `server/db.js` with a Postgres client
-(or rewrite routes against Supabase queries) — route shapes and the frontend stay unchanged.
-Env vars are stubbed in `.env.example` (`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`).
+Route shapes and the frontend would stay unchanged; only `server/db.js` changes.
+
+## Local testing
+
+```bash
+# File mode (default)
+npm run dev:server                       # http://localhost:4000/api/stats
+
+# Supabase mode (needs network access to supabase.co and a server key)
+SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=<server key> npm run dev:server
+```
+
+Never commit keys. Keep them in `.env` (git-ignored) or in Vercel's environment settings.
