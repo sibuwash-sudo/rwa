@@ -1,0 +1,100 @@
+{
+  "society": {
+    "id": "soc-1",
+    "name": "Green Valley Heights",
+    "area": "Dwarka Sector 6, Delhi",
+    "city": "Delhi",
+    "towers": 4,
+    "flats": 320
+  },
+  "users": [
+    { "id": "u1", "name": "Ramesh Gupta", "role": "resident", "flat": "B-402", "phone": "98XXXXXX12" },
+    { "id": "u2", "name": "Sunita Sharma", "role": "resident", "flat": "A-103", "phone": "98XXXXXX44" },
+    { "id": "u3", "name": "Amit Verma", "role": "rwa_admin", "flat": "Office", "phone": "99XXXXXX01" },
+    { "id": "u4", "name": "Rakesh Electrician", "role": "provider", "flat": "-", "phone": "97XXXXXX88", "trade": "Electrician" }
+  ],
+  "complaints": [
+    {
+      "id": "c1",
+      "title": "Water leakage in basement parking",
+      "category": "Maintenance",
+      "priority": "High",
+      "status": "In Progress",
+      "flat": "B-402",
+      "raisedBy": "Ramesh Gupta",
+      "createdAt": "2026-12-22T10:00:00.000Z",
+      "notes": "Seepage near pillar B-12 after yesterday's rain."
+    },
+    {
+      "id": "c2",
+      "title": "Lift-C not working since morning",
+      "category": "Lift",
+      "priority": "High",
+      "status": "Open",
+      "flat": "A-103",
+      "raisedBy": "Sunita Sharma",
+      "createdAt": "2026-12-23T08:30:00.000Z",
+      "notes": "Lift stops between floors. Senior citizens unable to go out."
+    },
+    {
+      "id": "c3",
+      "title": "Stray dogs near kids play area",
+      "category": "Safety",
+      "priority": "Medium",
+      "status": "Open",
+      "flat": "C-701",
+      "raisedBy": "Priya Nair",
+      "createdAt": "2026-12-23T15:15:00.000Z",
+      "notes": "Please look into patrol / feeding point relocation."
+    }
+  ],
+  "notices": [
+    {
+      "id": "n1",
+      "title": "Water supply shutdown — Sunday 10 AM to 2 PM",
+      "body": "Due to main pipeline maintenance, water supply will remain shut in Towers A & B on Sunday. Please store water in advance. Sorry for the inconvenience.",
+      "tag": "Utilities",
+      "author": "Amit Verma (RWA)",
+      "createdAt": "2026-12-23T09:00:00.000Z"
+    },
+    {
+      "id": "n2",
+      "title": "Society Annual General Meeting — 28 Dec",
+      "body": "All residents are invited to the AGM at the Community Hall, 11 AM onward. Agenda: maintenance accounts, security contract renewal, and Diwali event funds.",
+      "tag": "Meeting",
+      "author": "Amit Verma (RWA)",
+      "createdAt": "2026-12-22T12:00:00.000Z"
+    },
+    {
+      "id": "n3",
+      "title": "New security guard patrol timings",
+      "body": "Night patrol rounds will now be every 45 minutes between 11 PM and 5 AM. Gate pass for visitors after 10 PM is mandatory.",
+      "tag": "Security",
+      "author": "Amit Verma (RWA)",
+      "createdAt": "2026-12-21T18:00:00.000Z"
+    }
+  ],
+  "services": [
+    { "id": "s1", "name": "Rakesh Kumar", "trade": "Electrician", "icon": "⚡", "rating": 4.8, "jobs": 214, "price": "₹300 visit", "area": "Dwarka", "available": true, "phone": "97XXXXXX88" },
+    { "id": "s2", "name": "Meena Bai", "trade": "Housekeeping / Maid", "icon": "🧹", "rating": 4.9, "jobs": 431, "price": "₹6,000 / month", "area": "Dwarka / Janakpuri", "available": true, "phone": "98XXXXXX21" },
+    { "id": "s3", "name": "Arjun Plumbing Works", "trade": "Plumber", "icon": "🔧", "rating": 4.7, "jobs": 167, "price": "₹250 visit", "area": "Dwarka", "available": true, "phone": "99XXXXXX63" },
+    { "id": "s4", "name": "Shanti Interior Care", "trade": "Painter", "icon": "🎨", "rating": 4.6, "jobs": 89, "price": "₹18 / sq ft", "area": "South Delhi", "available": false, "phone": "96XXXXXX10" },
+    { "id": "s5", "name": "Guru Ji AC Service", "trade": "AC Technician", "icon": "❄️", "rating": 4.8, "jobs": 302, "price": "₹499 service", "area": "Dwarka", "available": true, "phone": "98XXXXXX77" },
+    { "id": "s6", "name": "Family Doctor on Call", "trade": "Doctor", "icon": "🩺", "rating": 5.0, "jobs": 518, "price": "₹500 consult", "area": "Dwarka", "available": true, "phone": "99XXXXXX99" }
+  ],
+  "bookings": [
+    {
+      "id": "b1",
+      "serviceId": "s1",
+      "serviceName": "Rakesh Kumar — Electrician",
+      "bookedBy": "Ramesh Gupta (B-402)",
+      "slot": "Today, 5:30 PM",
+      "status": "Confirmed",
+      "createdAt": "2026-12-23T11:00:00.000Z"
+    }
+  ],
+  "visitors": [
+    { "id": "v1", "name": "Kiran Yadav", "purpose": "Delivery — Amazon", "hostFlat": "B-402", "status": "Inside", "inAt": "2026-12-24T10:20:00.000Z" },
+    { "id": "v2", "name": "Mohd. Salim", "purpose": "Plumber visit", "hostFlat": "A-103", "status": "Expected", "inAt": null }
+  ]
+}
