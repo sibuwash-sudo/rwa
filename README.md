@@ -67,3 +67,5 @@ the API to `server/data/db.json` (git-ignored; delete it to reseed).
 
 Switch the **Viewing as** role at the top — Resident / RWA Admin / Service Provider — to see the
 actions each role gets. Real login/auth is the next milestone (see roadmap).
+
+SEO and the public landing page: see [`docs/SEO.md`](docs/SEO.md). The dashboard lives at `/app`.

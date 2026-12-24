@@ -74,3 +74,8 @@ a{color:var(--teal)}
 .error{background:var(--red-soft);color:var(--red);border-radius:12px;padding:12px 16px;margin-bottom:16px;font-weight:600}
 .notice-tag{background:var(--amber-soft);color:#92400e}
 .footer{color:var(--muted);font-size:13px;text-align:center;margin-top:28px;line-height:1.6}
+
+/* Dues tools */
+.dues-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--teal-soft);border-radius:12px;padding:10px 14px;margin:-4px 0 14px;font-size:14px;color:var(--teal-dark)}
+.dues-bar b{font-weight:800}
+.btn:disabled{opacity:.5;cursor:not-allowed}

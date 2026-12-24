@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "./api.js";
+import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 
 const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues"];
 const VACANT_STATUSES = [
@@ -98,15 +99,16 @@ export default function App() {
   const [cPhoto, setCPhoto] = useState({ photo: null, gps: null });
   const [dutyForm, setDutyForm] = useState({ staff: "", role: "Security Guard", action: "Check-in", photo: null, gps: null });
   const [mForm, setMForm] = useState({ flat: "", holder: "", balance: "" });
+  const [reminded, setReminded] = useState(null);
 
   return (
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="logo">
+          <a className="logo" href="/" title="Back to the RWA Sewa home page">
             <div className="logo-mark">🏠</div>
             <div>RWA Sewa<small>Apki society, hamari seva</small></div>
-          </div>
+          </a>
           <span className="society-pill">📍 {stats?.society?.name || "Green Valley Heights"}, {stats?.society?.area || "Delhi"}</span>
           <nav className="nav">
             {TABS.map(t => (
@@ -396,6 +398,10 @@ export default function App() {
                 <div className="card">
                   <h2>RWA Dues</h2>
                   <p className="sub">Record monthly dues, collect payment, and issue a receipt — pending &amp; overdue flats are your reminder list.</p>
+                  <div className="dues-bar">
+                    <span><b>{inr(dues.filter(d => d.status === "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> collected · <b>{inr(dues.filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> pending ({dues.filter(d => d.status !== "Paid").length} flats)</span>
+                    <button type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>
+                  </div>
                   <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026" })); }}>
                     <input placeholder="Flat no. *" required value={dForm.flat} onChange={e => setDForm({ ...dForm, flat: e.target.value })} />
                     <input placeholder="Resident / owner name" value={dForm.resident} onChange={e => setDForm({ ...dForm, resident: e.target.value })} />
@@ -413,11 +419,17 @@ export default function App() {
                         {d.resident || "Resident"}
                         {d.receiptNo ? <> · 🧾 Receipt <b>{d.receiptNo}</b> · Paid {fmtDate(d.paidAt)}</> : <> · Reminder due</>}
                       </div>
-                      {d.status !== "Paid" && (
-                        <div className="actions">
-                          <button className="btn small" onClick={() => act(() => api.updateDue(d.id, { status: "Paid" }))}>Mark paid → issue receipt</button>
-                        </div>
-                      )}
+                      <div className="actions">
+                        {d.status !== "Paid" && (
+                          <>
+                            <button className="btn small" onClick={() => act(() => api.updateDue(d.id, { status: "Paid" }))}>Mark paid → issue receipt</button>
+                            <button className="btn small secondary" onClick={async () => { const ok = await copyText(reminderText(d, stats?.society?.name)); setError(ok ? "" : "Could not copy automatically — select the text from the reminder manually."); setReminded(d.id); }}>{reminded === d.id ? "Reminder copied ✓" : "Copy reminder message"}</button>
+                          </>
+                        )}
+                        {d.status === "Paid" && d.receiptNo && (
+                          <button className="btn small secondary" onClick={() => { if (!openReceipt(d, stats?.society?.name)) setError("Allow pop-ups for this site to print the receipt."); }}>🖨️ Print receipt {d.receiptNo}</button>
+                        )}
+                      </div>
                     </div>
                   ))}
                   {dues.length === 0 && <div className="empty">No dues recorded yet.</div>}
