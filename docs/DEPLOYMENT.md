@@ -25,13 +25,14 @@ This repo is now Vercel-ready:
 Steps: import `sibuwash-sudo/rwa` in Vercel → keep defaults from `vercel.json` → deploy.
 You immediately get a working `rwa-sewa.vercel.app` URL.
 
-### Pointing rwasewa.gritias.com at Vercel
-1. In Vercel project → Settings → Domains → add `rwasewa.gritias.com`.
-2. Vercel shows the required DNS record. In **Hostinger → Domains → gritias.com → DNS Zone Editor**,
-   for the `rwasewa` subdomain set:
-   - **Type:** A · **Host/Name:** `rwasewa` · **Points to/Value:** `76.76.21.21`
-   - Delete any conflicting A/AAAA/CNAME record for `rwasewa`.
-3. Wait for DNS (usually minutes, up to a few hours). Vercel auto-issues SSL once verified.
+### Pointing rwasewa.gritias.com at Vercel — status & exact DNS (checked 24 Dec 2026)
+- Vercel project **`rwa-sewa`** created (`prj_JeNXPF9nANPWDJUI2eV9KFUMjHNk`), domain `rwasewa.gritias.com` **attached** to it.
+- Current DNS (Hostinger, nameservers `orbit/horizon.dns-parking.com`): `rwasewa` A → `92.112.198.177`, `147.79.120.99` → **misconfigured** for Vercel (this is the timeout).
+- Fix in **Hostinger → Domains → gritias.com → DNS Zone Editor**: delete those A records for `rwasewa`, then add ONE of:
+  - **A records (recommended):** Host `rwasewa` → `216.198.79.1` **and** Host `rwasewa` → `64.29.17.1`, or
+  - **CNAME:** Host `rwasewa` → `6af62e7cd6b042ed.vercel-dns-017.com`
+- Vercel then verifies automatically and issues SSL (usually minutes). No Hostinger hosting change needed — DNS only.
+- **Remaining one-click step:** install Vercel's GitHub integration (Vercel dashboard → project `rwa-sewa` → Settings → Git → Connect Git Repository → `sibuwash-sudo/rwa`), merge the working branch to `main` (PR opened), and production deploys automatically.
 
 ## Alternative: Hostinger VPS (keep everything on Hostinger)
 
