@@ -99,3 +99,11 @@ SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=<server key> np
 ```
 
 Never commit keys. Keep them in `.env` (git-ignored) or in Vercel's environment settings.
+
+## Users and sessions (added with sign-in)
+
+- `users` is an array in the same document: `id`, `name`, `username`, `role`, `flat`, `phone` (stored, always returned masked), `active`, `passwordHash` (scrypt), `sessionVersion`.
+- Sessions are signed cookies. Nothing is stored per session in the database. See [`AUTH.md`](AUTH.md).
+- Documents from before sign-in have `users` without `passwordHash`. `ensureUsers` in `server/db.js` replaces them with the demo accounts once and saves the result. Services gain `ownerId`, which links a provider account to its listing. Bookings gain `flat`.
+- No schema change in Supabase: the `app_state` row shape is unchanged.
+

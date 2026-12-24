@@ -1,16 +1,33 @@
 // RWA Sewa client — relative /api URLs so the same build works
 // in dev (Vite proxy) and production (server serves client/dist).
 const BASE = import.meta.env.VITE_API_BASE_URL || "";
+// Session cookie (HttpOnly) is sent automatically on same-origin requests.
+// Errors carry the HTTP status so callers can handle 401 (sign in) and 403 (role not allowed).
 async function req(path, options = {}) {
   const res = await fetch(BASE + path, {
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     ...options,
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+  if (!res.ok) {
+    const err = new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
 
 export const api = {
+  auth: {
+    roles: () => req("/api/auth/roles"),
+    me: () => req("/api/auth/me"),
+    login: (b) => req("/api/auth/login", { method: "POST", body: JSON.stringify(b) }),
+    logout: () => req("/api/auth/logout", { method: "POST", body: "{}" }),
+    changePassword: (b) => req("/api/auth/password", { method: "POST", body: JSON.stringify(b) }),
+  },
+  users: () => req("/api/users"),
+  createUser: (b) => req("/api/users", { method: "POST", body: JSON.stringify(b) }),
+  updateUser: (id, b) => req(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
   stats: () => req("/api/stats"),
   complaints: () => req("/api/complaints"),
   createComplaint: (b) => req("/api/complaints", { method: "POST", body: JSON.stringify(b) }),

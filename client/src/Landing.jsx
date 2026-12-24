@@ -4,6 +4,7 @@ import { FAQS } from "./siteContent.js";
 
 const FEATURES = [
   { icon: "🧾", title: "Dues ledger & numbered receipts", text: "Record each flat's monthly dues, mark them paid and issue a receipt (RS-2026-…) you can print or save as PDF.", badge: "live" },
+  { icon: "🔐", title: "Sign-in with role-based access", text: "Committee, owners, tenants, service providers and guards each sign in and see only their part: owners see their own flat's dues, providers see their own bookings, guards see their own check-ins.", badge: "live" },
   { icon: "🔔", title: "Reminder list & ready message", text: "Pending and overdue flats appear as your reminder list, with a short message you can copy and send.", badge: "live" },
   { icon: "🏢", title: "Flat registry & vacancies", text: "Owners, tenants, parking passes, and all three vacancy states: handed over but empty, booked but not handed over, and lapsed or returned.", badge: "live" },
   { icon: "🛠️", title: "Complaints to vendors", text: "Electrical, plumbing, civil, lift and nuisance complaints with photo and GPS. Track each one until it is resolved.", badge: "live" },
@@ -70,7 +71,7 @@ export default function Landing() {
             <a href="#how">How it works</a>
             <a href="#faq">FAQ</a>
           </nav>
-          <a className="btn" href="/app">Try live demo</a>
+          <a className="btn" href="/login">Try live demo</a>
         </div>
       </header>
 
@@ -86,7 +87,7 @@ export default function Landing() {
                 vendor and publish notices, for residents, the committee and service providers alike.
               </p>
               <div className="cta-row">
-                <a className="btn big" href="/app">Open the live demo →</a>
+                <a className="btn big" href="/login">Open the live demo →</a>
                 <a className="btn ghost big" href="#features">See all features</a>
               </div>
               <ul className="trust-line">
@@ -103,7 +104,7 @@ export default function Landing() {
                   <div className="hp-cell" key={x.l}><b>{x.n}</b><span>{x.l}</span></div>
                 ))}
               </div>
-              <a className="hp-link" href="/app">Explore the dashboard →</a>
+              <a className="hp-link" href="/login">Explore the dashboard →</a>
             </aside>
           </div>
         </section>
@@ -193,7 +194,7 @@ export default function Landing() {
           <div className="lp-wrap">
             <h2>Give your RWA a digital office this month</h2>
             <p>Open the live demo, try the dues ledger and the complaint flow, and see what your society could run on.</p>
-            <a className="btn big light" href="/app">Open the live demo →</a>
+            <a className="btn big light" href="/login">Open the live demo →</a>
           </div>
         </section>
       </main>
@@ -202,7 +203,7 @@ export default function Landing() {
         <div className="lp-wrap lp-foot-in">
           <span><b>RWA Sewa</b> · RWA management software · Delhi</span>
           <nav aria-label="Footer">
-            <a href="/app">Live demo</a>
+            <a href="/login">Live demo</a>
             <a href="#features">Features</a>
             <a href="#faq">FAQ</a>
           </nav>

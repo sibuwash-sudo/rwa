@@ -11,7 +11,7 @@ This document lists what the code does, and what has to happen outside the code.
 | Area | What | Where |
 |---|---|---|
 | Crawlable landing | `/` is prerendered to static HTML at build time, so Google and link previews see the real copy without running JavaScript | `client/scripts/prerender.mjs`, `client/src/entry-server.jsx` |
-| Separation | Dashboard moved to `/app`. It has its own HTML shell (`dist/app/index.html`) with `noindex` and no landing markup, so crawlers never see landing copy at `/app`. Also excluded in `robots.txt` | `client/scripts/prerender.mjs`, `vercel.json` (explicit `/app` rewrite before the SPA catch-all), `server/app.js` (`/app` route before static files), `client/src/main.jsx`, `client/public/robots.txt` |
+| Separation | Sign-in page at `/login` and dashboard at `/app` both have their own noindex shells and are disallowed in `robots.txt`. The dashboard needs a session (see `docs/AUTH.md`). Dashboard moved to `/app`. It has its own HTML shell (`dist/app/index.html`) with `noindex` and no landing markup, so crawlers never see landing copy at `/app`. Also excluded in `robots.txt` | `client/scripts/prerender.mjs`, `vercel.json` (explicit `/app` rewrite before the SPA catch-all), `server/app.js` (`/app` route before static files), `client/src/main.jsx`, `client/public/robots.txt` |
 | Title & description | Keyword-led title and meta description | `client/index.html` |
 | Canonical & hreflang | Canonical on `/`, en-IN alternate | `client/index.html` |
 | Open Graph & Twitter | Title, description, 1200×630 image | `client/public/og-image.png` |

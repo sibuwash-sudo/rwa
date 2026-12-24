@@ -124,6 +124,23 @@ function saveFile(db) {
   }
 }
 
+// Older documents (before login existed) have users without passwordHash. Those are demo
+// rows only, so they are replaced by the seeded demo accounts. Idempotent.
+// Returns true when it changed the document, so the caller can persist the migration once.
+function ensureUsers(db) {
+  if (!Array.isArray(db.users) || db.users.some(u => !u.passwordHash)) {
+    const seed = seedDB();
+    db.users = seed.users;
+    // Link demo listings to their provider accounts, so the provider login sees its bookings.
+    for (const svc of db.services || []) {
+      const seeded = (seed.services || []).find(x => x.id === svc.id);
+      if (seeded && seeded.ownerId && !svc.ownerId) svc.ownerId = seeded.ownerId;
+    }
+    return true;
+  }
+  return false;
+}
+
 // ---------- public API ----------
 async function loadDB() {
   if (cache.db && Date.now() - cache.at < cacheTtlMs()) return cache.db;
@@ -136,6 +153,9 @@ async function loadDB() {
         data = seedDB();                 // first load: row missing or data = {}
         await sbPutDocument(cfg, data);
       }
+      if (ensureUsers(data)) {
+        try { await sbPutDocument(cfg, data); } catch (e) { console.error("[db] could not save user migration:", e.message); }
+      }
       cache.db = data; cache.at = Date.now(); cache.source = "supabase"; cache.lastError = null;
       return data;
     } catch (e) {
@@ -145,6 +165,7 @@ async function loadDB() {
   }
 
   const data = loadFile();
+  if (ensureUsers(data)) saveFile(data);
   cache.db = data; cache.at = Date.now(); cache.source = "file";
   return data;
 }

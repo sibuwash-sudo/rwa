@@ -17,6 +17,14 @@
       "destination": "/app/index.html"
     },
     {
+      "source": "/login",
+      "destination": "/login/index.html"
+    },
+    {
+      "source": "/login/:path*",
+      "destination": "/login/index.html"
+    },
+    {
       "source": "/:path*",
       "destination": "/index.html"
     }

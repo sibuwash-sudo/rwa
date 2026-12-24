@@ -24,12 +24,18 @@ out = out.replace("</head>", `${headExtra}\n  </head>`);
 writeFileSync(file, out);
 console.log(`prerender: wrote ${file} (${out.length} bytes, FAQ ${FAQS.length} items)`);
 
-// /app is the client-only dashboard. It gets its own shell so crawlers never receive the
-// landing markup or landing title at /app, and it is marked noindex in the HTML itself.
-const appShell = tpl
-  .replace(/<title>[^<]*<\/title>/, "<title>RWA Sewa Dashboard — Live demo</title>")
-  .replace(/<meta name="robots"[^>]*\/>/, '<meta name="robots" content="noindex, nofollow" />');
-if (!appShell.includes("noindex, nofollow")) throw new Error("prerender: could not set noindex on /app shell");
-mkdirSync("dist/app", { recursive: true });
-writeFileSync("dist/app/index.html", appShell);
-console.log("prerender: wrote dist/app/index.html (noindex dashboard shell)");
+// Client-only pages get their own HTML shells, so crawlers never receive landing markup or
+// the landing title there, and each is marked noindex in the HTML itself.
+const SHELLS = [
+  { dir: "app", title: "RWA Sewa Dashboard — Live demo" },
+  { dir: "login", title: "Sign in — RWA Sewa" },
+];
+for (const { dir, title } of SHELLS) {
+  const shell = tpl
+    .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+    .replace(/<meta name="robots"[^>]*\/>/, '<meta name="robots" content="noindex, nofollow" />');
+  if (!shell.includes("noindex, nofollow")) throw new Error(`prerender: could not set noindex on /${dir} shell`);
+  mkdirSync(`dist/${dir}`, { recursive: true });
+  writeFileSync(`dist/${dir}/index.html`, shell);
+  console.log(`prerender: wrote dist/${dir}/index.html (noindex shell)`);
+}

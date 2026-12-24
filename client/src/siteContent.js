@@ -16,7 +16,7 @@ export const FAQS = [
   },
   {
     q: "Is there a live demo I can try?",
-    a: "Yes. Open the live demo, switch between roles, raise a complaint, record a due or post a notice. The demo uses sample data for a fictional society.",
+    a: "Yes. Open the live demo, sign in as the committee, an owner, a tenant, a service provider or a guard, and see what each role can do. The demo uses sample data for a fictional society.",
   },
   {
     q: "Does it work on a mobile phone?",
@@ -24,6 +24,6 @@ export const FAQS = [
   },
   {
     q: "Which features are live today and what is next?",
-    a: "Live today: dues and receipts, flat registry with vacancy status, complaints with photo and GPS, notice board, services, gate visitors, suggestion box, guard duty check-ins and a prepaid meter wallet demo. Next: separate logins for each role, UPI payment links, reminders over WhatsApp and SMS, complaint assignment to vendors, and owner and tenant consoles.",
+    a: "Live today: sign-in with role-based access, dues and receipts, flat registry with vacancy status, complaints with photo and GPS, notice board, services, gate visitors, suggestion box, guard duty check-ins and a prepaid meter wallet demo. Sign-in with five roles is live: committee, flat owner, tenant, service provider, and guard. Each sees only their part. Next: flat manager and property dealer roles, UPI payment links, reminders over WhatsApp and SMS, complaint assignment to vendors, and owner and tenant consoles.",
   },
 ];

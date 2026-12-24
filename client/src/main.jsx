@@ -1,26 +1,52 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import App from "./App.jsx";
 import Landing from "./Landing.jsx";
+import Login from "./Login.jsx";
+import { api } from "./api.js";
 import "./index.css";
 import "./landing.css";
 
 // Path-based routing without a router library:
-//   "/"     → public landing page (prerendered at build time, hydrated here)
-//   "/app"  → the RWA Sewa dashboard (client-only, not indexed)
+//   "/"       → public landing page (prerendered at build time, hydrated here)
+//   "/login"  → sign-in page with the role explainer (noindex)
+//   "/app"    → the RWA Sewa dashboard; requires sign-in (noindex)
 const path = window.location.pathname.replace(/\/+$/, "") || "/";
 const root = document.getElementById("root");
 
-if (path !== "/") {
+function setNoindex(title) {
   let robots = document.querySelector('meta[name="robots"]');
   if (!robots) { robots = document.createElement("meta"); robots.name = "robots"; document.head.appendChild(robots); }
   robots.content = "noindex, nofollow";
-  document.title = "RWA Sewa Dashboard — Live demo";
+  document.title = title;
 }
 
-const tree = <React.StrictMode>{path === "/" ? <Landing /> : <App />}</React.StrictMode>;
-if (path === "/" && root.childElementCount > 0) {
-  hydrateRoot(root, tree);
+// Checks the session before showing the dashboard. No session → /login, then back here.
+function AppGate() {
+  const [state, setState] = useState({ loading: true });
+  useEffect(() => {
+    api.auth.me()
+      .then((me) => setState({ loading: false, me }))
+      .catch((err) => {
+        if (err.status === 401) {
+          window.location.replace("/login?next=" + encodeURIComponent(window.location.pathname));
+        } else {
+          setState({ loading: false, error: err.message });
+        }
+      });
+  }, []);
+  if (state.loading) return <div className="empty" style={{ margin: 40 }}>Checking your sign-in…</div>;
+  if (state.error) return <div className="error" style={{ margin: 40 }}>⚠️ {state.error}</div>;
+  return <App me={state.me} onLogout={async () => { try { await api.auth.logout(); } catch { /* ignore */ } window.location.replace("/login"); }} />;
+}
+
+let tree;
+if (path === "/") {
+  tree = <React.StrictMode><Landing /></React.StrictMode>;
+  if (root.childElementCount > 0) hydrateRoot(root, tree); else createRoot(root).render(tree);
 } else {
+  if (path === "/login") setNoindex("Sign in — RWA Sewa");
+  else setNoindex("RWA Sewa Dashboard — Live demo");
+  tree = <React.StrictMode>{path === "/login" ? <Login /> : <AppGate />}</React.StrictMode>;
   createRoot(root).render(tree);
 }
