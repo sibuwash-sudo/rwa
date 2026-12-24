@@ -15,7 +15,15 @@ create table public.app_state (
   updated_at timestamptz default now()
 );
 insert into public.app_state (id, data) values (1, '{}'::jsonb);  -- seeded on first API load
+
+-- REQUIRED: the API connects as service_role. Without this grant every request returns
+-- 403 / 42501 "permission denied" and the API silently uses the file fallback.
+grant select, insert, update on public.app_state to service_role;
+-- Do NOT grant to anon/authenticated. The existing RLS policy "demo_all_app_state" applies to public;
+-- it has no effect while anon has no table privilege, so keep it that way (or drop it).
 ```
+
+After any schema or grant change, PostgREST may need a reload: `notify pgrst, 'reload schema';`.
 
 - Row `id = 1` holds the document. On first load (row missing, or `data = {}`) the API
   seeds it from `server/data/seed.json`.
@@ -42,6 +50,12 @@ fallbacks, but only for local testing. Supabase mode turns on only when `SUPABAS
 
 Headers: `apikey: <key>` always. `Authorization: Bearer <key>` is sent only for legacy JWT keys.
 `sb_secret_` / `sb_publishable_` keys are not JWTs and go in `apikey` only.
+
+### Checking which store is live
+
+`GET /api/health` returns a `db` object: `store` (`supabase` or `file`), `supabaseConfigured`
+(boolean) and `lastError` (truncated server message; never a key). If `store` is `file` in production,
+read `lastError` first. It is usually a missing grant (`42501`) or a wrong key.
 
 ### Behaviour
 
