@@ -380,3 +380,9 @@ body { background: var(--apple-bg); color: var(--apple-ink); font-family: var(--
 img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 .brand-name { font-size: 17px; font-weight: 700; letter-spacing: -.02em; color: var(--apple-ink); line-height: 1.15; }
 .topbar .logo small { font-size: 12px; font-weight: 500; letter-spacing: .01em; color: var(--apple-muted); }
+
+/* Society form: grouped fields and facility chips */
+.form .row label.wide, .form label.wide { grid-column: 1 / -1; }
+.chip-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: #f2f2f5; font-size: 13px; cursor: pointer; }
+.chip input { margin: 0; }
