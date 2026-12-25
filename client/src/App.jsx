@@ -69,7 +69,7 @@ import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js
 import { VerifyBadge } from "./VerifyBadge.jsx";
 import { COMPLAINTS_ENABLED } from "./features.js";
 
-const TABS = ["Overview", "Home", "Approvals", "Society requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Societies"];
+const TABS = ["Overview", "Home", "Approvals", "Request changes", "Office-bearers", "Pending requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
 const TAB_ACCESS = {
   "Overview": ({ can }) => can("dashboard.overview"),
@@ -80,7 +80,9 @@ const TAB_ACCESS = {
   "Gate / Visitors": ({ canAny }) => canAny("visitors.read.all", "visitors.read.own", "visitors.create", "duty.read.all", "duty.read.own"),
   "Flats & Dues": ({ canAny }) => canAny("flats.read.all", "flats.read.own", "dues.read.all", "dues.read.own", "suggestions.read", "meters.read.all", "meters.read.own"),
   "Approvals": ({ can }) => can("users.manage"),
-  "Society requests": ({ can }) => can("society.request"),
+  "Request changes": ({ can }) => can("society.request"),
+  "Office-bearers": ({ can }) => can("society.request"),
+  "Pending requests": ({ can }) => can("society.approve"),
   "Users & Roles": ({ can }) => can("users.manage"),
   "Add user": ({ can }) => can("users.manage"),
   "Societies": ({ can }) => can("societies.manage"),
@@ -661,7 +663,9 @@ export default function App({ me, onLogout }) {
         )}
 
         {tab === "Approvals" && can("users.manage") && <Approvals me={user} onError={setError} />}
-        {tab === "Society requests" && can("society.request") && <SocietyRequests me={user} onError={setError} />}
+        {tab === "Request changes" && can("society.request") && <SocietyRequests me={user} onError={setError} view="details" />}
+        {tab === "Office-bearers" && can("society.request") && <SocietyRequests me={user} onError={setError} view="office" />}
+        {tab === "Pending requests" && can("society.approve") && <SocietyRequests me={user} onError={setError} view="pending" />}
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Add user" && admin && <AddUser onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
