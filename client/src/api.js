@@ -3,10 +3,20 @@
 const BASE = import.meta.env.VITE_API_BASE_URL || "";
 // Session cookie (HttpOnly) is sent automatically on same-origin requests.
 // Errors carry the HTTP status so callers can handle 401 (sign in) and 403 (role not allowed).
+// Super admin "view as": the chosen role and flat are sent on every request (see server currentUser).
+const VIEW_KEY = "rwa-view-as";
+export function getViewAs() {
+  try { return JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); } catch { return null; }
+}
+export function setViewAs(v) {
+  if (v) localStorage.setItem(VIEW_KEY, JSON.stringify(v)); else localStorage.removeItem(VIEW_KEY);
+}
 async function req(path, options = {}) {
+  const view = getViewAs();
+  const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": view.flat || "-" } : {};
   const res = await fetch(BASE + path, {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...viewHeaders },
     ...options,
   });
   if (!res.ok) {

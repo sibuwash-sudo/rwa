@@ -1,6 +1,43 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles from "./UsersRoles.jsx";
 import SocietiesDashboard from "./SocietiesDashboard.jsx";
+import { setViewAs, getViewAs } from "./api.js";
+
+// Super admin only: pick a role to see the app as that role. Reloads so every screen follows the choice.
+const VIEW_OPTIONS = [
+  { id: "rwa_admin", label: "RWA committee & office" },
+  { id: "secretary", label: "Secretary" },
+  { id: "owner", label: "Flat owner" },
+  { id: "tenant", label: "Tenant" },
+  { id: "service_provider", label: "Service provider" },
+  { id: "gig_worker", label: "Guard / gig worker" },
+  { id: "visitor", label: "Registered member" },
+];
+function ViewAsPicker({ viewingAs, currentFlat }) {
+  const saved = getViewAs();
+  const [role, setRole] = useState(saved?.role || "");
+  const [flat, setFlat] = useState(saved?.flat || "");
+  const needsFlat = role === "owner" || role === "tenant";
+  const apply = (r, f) => { setViewAs(r ? { role: r, flat: f || "-" } : null); window.location.reload(); };
+  return (
+    <label className="view-as">
+      <span>View as</span>
+      <select value={viewingAs ? role : ""} onChange={e => {
+        const r = e.target.value;
+        setRole(r);
+        if (!r) apply("", "");
+        else if (!(r === "owner" || r === "tenant")) apply(r, "-");
+      }}>
+        <option value="">Super admin (me)</option>
+        {VIEW_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+      </select>
+      {needsFlat && (
+        <input className="view-flat" placeholder="Flat e.g. A-103" value={flat} onChange={e => setFlat(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") apply(role, flat.trim()); }} onBlur={() => flat.trim() && apply(role, flat.trim())} />
+      )}
+    </label>
+  );
+}
 import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
@@ -154,6 +191,9 @@ export default function App({ me, onLogout }) {
             ))}
           </nav>
           <div className="account" aria-label="Your account">
+            {user.realRole === "super_admin" && (
+              <ViewAsPicker viewingAs={user.viewingAs} currentFlat={user.flat} />
+            )}
             <span className="avatar" aria-hidden="true">{(user.name || "?").trim().charAt(0).toUpperCase()}</span>
             <div className="account-text">
               <div className="account-name">{user.name} <VerifyBadge compact verified={user.verified} /></div>
@@ -180,6 +220,13 @@ export default function App({ me, onLogout }) {
             <span style={{ opacity: 0.85, fontSize: 13 }}>Demo society — live data from the RWA Sewa API below.</span>
           </div>
         </section>
+
+        {user.viewingAs && (
+          <div className="view-banner">
+            You are viewing as <b>{user.roleLabel}</b>{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}. This shows only what that role can see.
+            <button type="button" className="account-btn" onClick={() => { setViewAs(null); window.location.reload(); }}>Back to super admin</button>
+          </div>
+        )}
 
         {pwOpen && (
           <div className="session-pw-wrap">

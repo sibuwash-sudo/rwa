@@ -489,3 +489,27 @@ test("societies: super admin adds a society with chairpersons; phones are masked
   assert.equal(edited.data.chairpersons[0].phone, "••••••••11", "stored phone kept");
   assert.equal((await committee.req("PATCH", `/api/societies/${made.data.id}`, { name: "x", area: "y" })).status, 403);
 });
+
+test("super admin can view as another role: limited to that role's permissions, identity unchanged", async () => {
+  const j = jar();
+  await googleSignIn(j, "super-admin");
+  const cookie = Object.entries(j.cookies).map(([k, v]) => `${k}=${v}`).join("; ");
+  const as = async (method, url, role, flat) => {
+    const headers = { Cookie: cookie, "X-View-Role": role };
+    if (flat) headers["X-View-Flat"] = flat;
+    const r = await fetch(base + url, { method, headers });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  };
+  const me = await as("GET", "/api/auth/me", "owner", "A-103");
+  assert.equal(me.data.user.role, "owner");
+  assert.equal(me.data.user.realRole, "super_admin");
+  assert.equal(me.data.user.viewingAs, true);
+  assert.equal(me.data.user.name, "Super admin", "identity stays the same");
+  const dues = await as("GET", "/api/dues", "owner", "A-103");
+  assert.equal(dues.status, 200);
+  assert.ok(dues.data.every(d => d.flat === "A-103"), "owner view sees only their flat's dues");
+  assert.equal((await as("GET", "/api/societies", "owner", "A-103")).status, 403, "owner view cannot manage societies");
+  assert.equal((await as("GET", "/api/societies", "", "")).status, 200, "no header: super admin as usual");
+  assert.equal((await as("GET", "/api/auth/me", "super_admin", "")).data.user.viewingAs, false);
+  assert.equal((await as("GET", "/api/auth/me", "hacker", "")).data.user.role, "super_admin", "unknown role ignored");
+});
