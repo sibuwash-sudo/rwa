@@ -18,7 +18,7 @@ function ComingSoon({ name }) {
 function DemoSwitch() {
   const on = getDemo();
   return (
-    <button type="button" className="account-btn" onClick={() => { setDemo(!on); window.location.reload(); }}>
+    <button type="button" className="account-menu-item" onClick={() => { setDemo(!on); window.location.reload(); }}>
       {on ? "Leave demo" : "Demo society"}
     </button>
   );
@@ -133,6 +133,7 @@ export default function App({ me, onLogout }) {
   const [tab, setTab] = useState("Dashboard");
   const [users, setUsers] = useState([]);
   const [pwOpen, setPwOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [pwForm, setPwForm] = useState({ current: "", new: "" });
   const [pwMsg, setPwMsg] = useState("");
   const [stats, setStats] = useState(null);
@@ -200,30 +201,42 @@ export default function App({ me, onLogout }) {
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <a className="logo" href="/" title="Back to the RWA Sewa home page">
-            <div className="logo-mark">🏠</div>
+          <a className="logo" href="/" title="RWA Sewa home">
+            <div className="logo-mark" aria-hidden="true">🏠</div>
             <div>RWA Sewa<small>Apki society, hamari seva</small></div>
           </a>
-          <a className="topbar-link" href="/" title="RWA Sewa home">← Home</a>
-          <a className="topbar-link" href="/sitemap.html">Sitemap</a>
           <span className="society-pill">📍 {stats?.society?.name || "Green Valley Heights"}, {stats?.society?.area || "Delhi"}</span>
-          <nav className="nav">
+          <nav className="nav" aria-label="Sections">
             {tabs.map(t => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
             ))}
           </nav>
           <div className="account" aria-label="Your account">
-            {user.realRole === "super_admin" && (
-              <ViewAsPicker viewingAs={user.viewingAs} currentRole={user.role} currentFlat={user.flat} />
+            <button type="button" className="avatar-btn" aria-haspopup="menu" aria-expanded={accountOpen}
+              title={user.name} onClick={() => setAccountOpen(o => !o)}>
+              <span className="avatar" aria-hidden="true">{(user.name || "?").trim().charAt(0).toUpperCase()}</span>
+            </button>
+            {accountOpen && (
+              <div className="account-menu" role="menu">
+                <div className="account-menu-head">
+                  <span className="avatar big" aria-hidden="true">{(user.name || "?").trim().charAt(0).toUpperCase()}</span>
+                  <div>
+                    <div className="account-name">{user.name} <VerifyBadge compact verified={user.verified} /></div>
+                    <div className="account-role">{user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}</div>
+                  </div>
+                </div>
+                {user.realRole === "super_admin" && (
+                  <div className="account-menu-row"><ViewAsPicker viewingAs={user.viewingAs} currentRole={user.role} currentFlat={user.flat} /></div>
+                )}
+                {["rwa_admin", "super_admin"].includes(user.realRole || user.role) && (
+                  <div className="account-menu-row"><DemoSwitch /></div>
+                )}
+                <button type="button" role="menuitem" className="account-menu-item" onClick={() => { setPwOpen(o => !o); setPwMsg(""); setAccountOpen(false); }}>Change password</button>
+                <a role="menuitem" className="account-menu-item" href="/sitemap.html">Sitemap</a>
+                <a role="menuitem" className="account-menu-item" href="/">RWA Sewa home</a>
+                <button type="button" role="menuitem" className="account-menu-item danger" onClick={onLogout}>Sign out</button>
+              </div>
             )}
-            <span className="avatar" aria-hidden="true">{(user.name || "?").trim().charAt(0).toUpperCase()}</span>
-            <div className="account-text">
-              <div className="account-name">{user.name} <VerifyBadge compact verified={user.verified} /></div>
-              <div className="account-role">{user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}</div>
-            </div>
-            {["rwa_admin", "super_admin"].includes(user.realRole || user.role) && <DemoSwitch />}
-            <button type="button" className="account-btn" onClick={() => { setPwOpen(o => !o); setPwMsg(""); }}>Password</button>
-            <button type="button" className="account-btn" onClick={onLogout}>Sign out</button>
           </div>
         </div>
       </header>
