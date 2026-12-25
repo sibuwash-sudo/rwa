@@ -5,6 +5,7 @@ import TopOfficialDashboard from "./TopOfficialDashboard.jsx";
 import SideNav from "./SideNav.jsx";
 import Approvals from "./Approvals.jsx";
 import SocietyRequests from "./SocietyRequests.jsx";
+import FlatSetup from "./FlatSetup.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
 // Shown for features that are not part of Phase 1 yet.
@@ -69,7 +70,7 @@ import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js
 import { VerifyBadge } from "./VerifyBadge.jsx";
 import { COMPLAINTS_ENABLED } from "./features.js";
 
-const TABS = ["Overview", "Home", "Approvals", "Request changes", "Office-bearers", "Pending requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Societies"];
+const TABS = ["Overview", "Home", "Approvals", "Request changes", "Office-bearers", "Pending requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Flats setup", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
 const TAB_ACCESS = {
   "Overview": ({ can }) => can("dashboard.overview"),
@@ -85,6 +86,7 @@ const TAB_ACCESS = {
   "Pending requests": ({ can }) => can("society.approve"),
   "Users & Roles": ({ can }) => can("users.manage"),
   "Add user": ({ can }) => can("users.manage"),
+  "Flats setup": ({ can }) => can("flats.manage"),
   "Societies": ({ can }) => can("societies.manage"),
 };
 const VACANT_STATUSES = [
@@ -668,6 +670,7 @@ export default function App({ me, onLogout }) {
         {tab === "Pending requests" && can("society.approve") && <SocietyRequests me={user} onError={setError} view="pending" />}
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Add user" && admin && <AddUser onChanged={loadAll} onError={setError} me={user} />}
+        {tab === "Flats setup" && can("flats.manage") && <FlatSetup onError={setError} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
         {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
 
