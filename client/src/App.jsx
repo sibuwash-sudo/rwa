@@ -245,7 +245,8 @@ export default function App({ me, onLogout }) {
 
       <main className="wrap">
         <section className="hero">
-          <div>
+          <div className="hero-copy">
+            <p className="eyebrow">{getDemo() ? "Demo society" : (stats?.society?.name || "Your society")}</p>
             <h1>RWA Sewa — society management<br />+ resident services, ek saath.</h1>
             <p>
               Complaints, notice board, gate visitors and trusted local services (electrician, plumber,
@@ -253,9 +254,22 @@ export default function App({ me, onLogout }) {
             </p>
           </div>
           <div className="hero-card">
-            <b>{stats?.society?.flats ?? "—"} flats</b>
-            {stats?.society?.towers ?? "—"} towers · {stats?.society?.city || "Delhi"}<br />
-            <span style={{ opacity: 0.85, fontSize: 13 }}>Demo society — live data from the RWA Sewa API below.</span>
+            <span className="hero-kicker">{getDemo() ? "Presentation data" : "Society"}</span>
+            {stats?.society?.name ? (
+              <>
+                <b>{stats.society.name}</b>
+                <div className="hero-meta">{[stats.society.area, stats.society.city].filter(Boolean).join(" · ")}</div>
+                <div className="hero-figures">
+                  <div><b>{stats.society.flats ?? 0}</b><span>flats</span></div>
+                  <div><b>{stats.society.towers ?? 0}</b><span>towers</span></div>
+                </div>
+              </>
+            ) : (
+              <>
+                <b>Not set up yet</b>
+                <div className="hero-meta">Add your society name and flats to get started.</div>
+              </>
+            )}
           </div>
         </section>
 
