@@ -104,10 +104,15 @@ app.use("/api", (req, res, next) => (PUBLIC_API.has(req.path) ? next() : require
 
 // The society the app is working in. The single-society record wins when it has a name; otherwise the first
 // society added on the Societies screen is used, so the header and hero follow what the super admin set up.
-function currentSociety(db) {
+// The stored record of the society being worked in (the object itself, so changes can be applied to it).
+function currentSocietyRecord(db) {
   if (db.society && db.society.name) return db.society;
-  const first = (db.societies || [])[0];
-  return first ? { id: first.id, name: first.name, area: first.area || "", city: first.city || "Delhi", towers: first.towers ?? 0, flats: first.flats ?? 0 } : (db.society || {});
+  return (db.societies || [])[0] || null;
+}
+function currentSociety(db) {
+  const r = currentSocietyRecord(db);
+  if (r && r === db.society) return db.society;
+  return r ? { id: r.id, name: r.name, area: r.area || "", city: r.city || "Delhi", towers: r.towers ?? 0, flats: r.flats ?? 0 } : (db.society || {});
 }
 
 // ---------- health & stats ----------
@@ -330,6 +335,15 @@ app.get("/api/overview", need("dashboard.overview"), wrap(async (req, res) => {
 // ---------- societies and chairpersons (super admin only) ----------
 const CHAIR_TITLES = ["Chairman", "President", "Secretary", "Treasurer", "Member"];
 const digits = (v) => String(v || "").replace(/\D/g, "");
+// A date from the form: "" when empty, the YYYY-MM-DD string when valid, null when not a date.
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function dateOrEmpty(v) {
+  const t = String(v || "").trim();
+  if (!t) return "";
+  return DATE_RE.test(t) && !Number.isNaN(Date.parse(t)) ? t : null;
+}
+// Tenure is current when it has started and has not ended.
+const tenureCurrent = (c) => (!c.tenureStart || c.tenureStart <= todayIso()) && (!c.tenureEnd || c.tenureEnd >= todayIso());
 // Validates the chairperson list. Returns { list } or { error }.
 function cleanChairpersons(input) {
   if (input === undefined) return { list: null };
@@ -346,7 +360,10 @@ function cleanChairpersons(input) {
     if (phone && phone.length !== 10) return { error: "Mobile numbers must be 10 digits" };
     const email = String(c.email || "").trim().toLowerCase();
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid email for " + name };
-    list.push({ id: c.id || uid("cp"), title, name, phone, email });
+    const tenureStart = dateOrEmpty(c.tenureStart), tenureEnd = dateOrEmpty(c.tenureEnd);
+    if (tenureStart === null || tenureEnd === null) return { error: "Tenure dates must be real dates (YYYY-MM-DD)" };
+    if (tenureStart && tenureEnd && tenureEnd < tenureStart) return { error: "Tenure end must be after tenure start" };
+    list.push({ id: c.id || uid("cp"), title, name, phone, email, tenureStart, tenureEnd, userId: String(c.userId || "") });
   }
   return { list };
 }
@@ -463,6 +480,128 @@ app.post("/api/approvals/:id/reject", need("users.manage"), wrap(async (req, res
   Object.assign(item, { active: false, rejectedBy: req.user.username, rejectedAt: new Date().toISOString() });
   await saveDB(db);
   res.json({ ok: true });
+}));
+
+// ---------- society change requests (committee asks, super admin approves) ----------
+// Committee members request changes to the society's details and to its office-bearers (adding a newly
+// elected representative with a tenure, or ending an old one). Nothing changes until the super admin approves.
+// Ending a tenure removes that person's committee access, unless they hold another current office-bearer post.
+const COMMITTEE_TITLES = ["Chairman", "President", "Secretary", "Treasurer"];
+const DETAIL_KEYS = ["name", "type", "area", "city", "towers", "flats", "yearBuilt", "registrationNo", "rwaRegistrationNo", "addressLine", "locality", "state", "pincode", "landmark", "nearestMetro", "latitude", "longitude", "amenities", "maintenanceMonthly", "officePhone", "officeEmail", "website", "notes"];
+const officeBearersView = (rec) => (rec.chairpersons || []).map(c => ({ id: c.id, title: c.title, name: c.name, phone: maskPhone(c.phone), email: c.email || "", tenureStart: c.tenureStart || "", tenureEnd: c.tenureEnd || "", userId: c.userId || "", current: tenureCurrent(c) }));
+function requestView(r) { return { ...r }; }
+
+// What the committee sees to prepare a request: the society as it is now and its office-bearers with tenure.
+app.get("/api/society-requests/context", need("society.request"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const rec = currentSocietyRecord(db);
+  if (!rec) return res.json({ society: null, officeBearers: [] });
+  const detail = {}; for (const k of DETAIL_KEYS) detail[k] = rec[k] ?? (k === "amenities" ? [] : "");
+  res.json({ society: { id: rec.id, ...detail }, officeBearers: officeBearersView(rec) });
+}));
+
+// The super admin sees every request. Committee members see their own.
+app.get("/api/society-requests", need("society.request"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const all = db.changeRequests || [];
+  const list = A.can(req.user, "society.approve") ? all : all.filter(r => r.requestedBy === req.user.username);
+  res.json([...list].reverse().map(requestView));
+}));
+
+app.post("/api/society-requests", need("society.request"), wrap(async (req, res) => {
+  const b = req.body || {};
+  const kind = String(b.kind || "");
+  const reason = trimTo(b.reason, 300);
+  if (!["details", "add_office_bearer", "end_office_bearer"].includes(kind)) return res.status(400).json({ error: "Choose what to request." });
+  const db = await loadDB(); db.changeRequests ||= [];
+  const rec = currentSocietyRecord(db);
+  if (!rec) return res.status(400).json({ error: "No society is set up yet. The super admin needs to add one first." });
+  let payload;
+  if (kind === "details") {
+    const current = {}; for (const k of DETAIL_KEYS) current[k] = rec[k];
+    const changes = {}; for (const k of DETAIL_KEYS) if (b.changes && b.changes[k] !== undefined) changes[k] = b.changes[k];
+    if (Object.keys(changes).length === 0) return res.status(400).json({ error: "Change at least one detail." });
+    const sf = societyFields({ body: { ...current, ...changes } });
+    if (sf.error) return res.status(400).json({ error: sf.error });
+    payload = { changes: Object.fromEntries(Object.keys(changes).map(k => [k, sf.fields[k]])) };
+  } else if (kind === "add_office_bearer") {
+    const c = b.chairperson || {};
+    if (!String(c.tenureStart || "").trim()) return res.status(400).json({ error: "Enter when the new tenure starts." });
+    const cp = cleanChairpersons([{ ...c, id: "" }]);
+    if (cp.error) return res.status(400).json({ error: cp.error });
+    const person = cp.list[0];
+    if (!person.tenureStart) return res.status(400).json({ error: "Enter when the new tenure starts." });
+    let userId = "";
+    const username = trimTo(c.username, 60).toLowerCase();
+    if (username) {
+      const u = (db.users || []).find(x => x.username.toLowerCase() === username);
+      if (!u) return res.status(400).json({ error: `No login named "${username}". Ask the person to sign up first, or leave it empty.` });
+      userId = u.id;
+    }
+    payload = { chairperson: { ...person, id: "", userId } };
+  } else {
+    const cpId = String(b.chairpersonId || "");
+    const cp = (rec.chairpersons || []).find(c => c.id === cpId);
+    if (!cp) return res.status(404).json({ error: "That office-bearer was not found." });
+    const endDate = dateOrEmpty(b.endDate);
+    if (!endDate) return res.status(400).json({ error: "Enter the date the tenure ends (YYYY-MM-DD)." });
+    if (cp.tenureStart && endDate < cp.tenureStart) return res.status(400).json({ error: "The end date is before the tenure starts." });
+    payload = { chairpersonId: cp.id, endDate };
+  }
+  const item = { id: uid("req"), kind, societyId: rec.id, payload, reason, status: "pending",
+    requestedBy: req.user.username, requestedByName: req.user.name, createdAt: new Date().toISOString() };
+  db.changeRequests.push(item); await saveDB(db);
+  res.status(201).json(requestView(item));
+}));
+
+// Approve: the super admin applies the change.
+app.post("/api/society-requests/:id/approve", need("society.approve"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.changeRequests || []).find(r => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (item.status !== "pending") return res.status(409).json({ error: "This request is already decided." });
+  const rec = currentSocietyRecord(db);
+  if (!rec || rec.id !== item.societyId) return res.status(409).json({ error: "The society for this request is no longer set up." });
+  const users = db.users || [];
+  if (item.kind === "details") {
+    Object.assign(rec, item.payload.changes);
+  } else if (item.kind === "add_office_bearer") {
+    const p = item.payload.chairperson;
+    rec.chairpersons ||= [];
+    rec.chairpersons.push({ ...p, id: uid("cp") });
+    const u = p.userId && users.find(x => x.id === p.userId);
+    if (u && COMMITTEE_TITLES.includes(p.title) && tenureCurrent(p)) {
+      Object.assign(u, { role: "rwa_admin", active: true, verified: true });
+    }
+  } else if (item.kind === "end_office_bearer") {
+    const cp = (rec.chairpersons || []).find(c => c.id === item.payload.chairpersonId);
+    if (!cp) return res.status(409).json({ error: "That office-bearer is no longer listed." });
+    cp.tenureEnd = item.payload.endDate;
+    const u = cp.userId && users.find(x => x.id === cp.userId);
+    if (u) {
+      // Keep the committee role if they hold another current office-bearer post, in any society.
+      const elsewhere = (db.societies || []).some(s => (s.chairpersons || []).some(c => c.userId === u.id && c.id !== cp.id && tenureCurrent(c)))
+        || ((db.society && db.society !== rec) && (db.society.chairpersons || []).some(c => c.userId === u.id && c.id !== cp.id && tenureCurrent(c)));
+      if (!elsewhere && u.role === "rwa_admin") {
+        const others = users.filter(x => x.id !== u.id && x.role === "rwa_admin" && x.active !== false).length;
+        if (others === 0) return res.status(409).json({ error: "This would leave no active committee member. Add the new representative first." });
+        Object.assign(u, { role: "visitor", verified: false });
+      }
+    }
+  }
+  Object.assign(item, { status: "approved", decidedBy: req.user.username, decidedAt: new Date().toISOString() });
+  await saveDB(db);
+  res.json(requestView(item));
+}));
+
+app.post("/api/society-requests/:id/reject", need("society.approve"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.changeRequests || []).find(r => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (item.status !== "pending") return res.status(409).json({ error: "This request is already decided." });
+  Object.assign(item, { status: "rejected", decidedBy: req.user.username, decidedAt: new Date().toISOString(), decisionNote: trimTo(req.body?.note, 300) });
+  await saveDB(db);
+  res.json(requestView(item));
 }));
 
 // ---------- secretary permissions (super admin only) ----------

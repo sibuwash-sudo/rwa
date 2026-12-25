@@ -4,6 +4,7 @@ import SocietiesDashboard from "./SocietiesDashboard.jsx";
 import TopOfficialDashboard from "./TopOfficialDashboard.jsx";
 import SideNav from "./SideNav.jsx";
 import Approvals from "./Approvals.jsx";
+import SocietyRequests from "./SocietyRequests.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
 // Shown for features that are not part of Phase 1 yet.
@@ -67,7 +68,7 @@ import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
 
-const TABS = ["Overview", "Home", "Approvals", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
+const TABS = ["Overview", "Home", "Approvals", "Society requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
 const TAB_ACCESS = {
   "Overview": ({ can }) => can("dashboard.overview"),
@@ -78,6 +79,7 @@ const TAB_ACCESS = {
   "Gate / Visitors": ({ canAny }) => canAny("visitors.read.all", "visitors.read.own", "visitors.create", "duty.read.all", "duty.read.own"),
   "Flats & Dues": ({ canAny }) => canAny("flats.read.all", "flats.read.own", "dues.read.all", "dues.read.own", "suggestions.read", "meters.read.all", "meters.read.own"),
   "Approvals": ({ can }) => can("users.manage"),
+  "Society requests": ({ can }) => can("society.request"),
   "Users & Roles": ({ can }) => can("users.manage"),
   "Societies": ({ can }) => can("societies.manage"),
 };
@@ -147,6 +149,15 @@ export default function App({ me, onLogout }) {
   const [users, setUsers] = useState([]);
   const [pwOpen, setPwOpen] = useState(false);
   const [approvalCount, setApprovalCount] = useState(0);
+  const canApproveRequests = perms.has("society.approve");
+  const [requestCount, setRequestCount] = useState(0);
+  useEffect(() => {
+    if (!canApproveRequests) return undefined;
+    const load = () => api.socRequests().then(list => setRequestCount(list.filter(r => r.status === "pending").length)).catch(() => {});
+    load();
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, [canApproveRequests]);
   const canManageUsers = perms.has("users.manage");
   useEffect(() => {
     if (!canManageUsers) return undefined;
@@ -267,7 +278,7 @@ export default function App({ me, onLogout }) {
 
       <div className="app-shell">
         <SideNav tabs={tabs} tab={tab} target={target} go={go} can={can}
-          badges={admin ? { complaints: stats?.openComplaints ?? 0, dues: stats?.pendingDues ?? 0, approvals: approvalCount } : {}}
+          badges={admin ? { complaints: stats?.openComplaints ?? 0, dues: stats?.pendingDues ?? 0, approvals: approvalCount, requests: requestCount } : {}}
           actions={{ changePassword: () => { setPwOpen(o => !o); setPwMsg(""); } }} />
       <main className="wrap">
         {getDemo() && ["rwa_admin", "super_admin"].includes(user.realRole || user.role) && (
@@ -648,6 +659,7 @@ export default function App({ me, onLogout }) {
         )}
 
         {tab === "Approvals" && can("users.manage") && <Approvals me={user} onError={setError} />}
+        {tab === "Society requests" && can("society.request") && <SocietyRequests me={user} onError={setError} />}
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
         {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
