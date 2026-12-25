@@ -1,0 +1,43 @@
+/* Shared styles for the static pages (privacy, contact, sitemap). Matches the landing page colours. */
+:root { --teal:#0f766e; --teal-dark:#115e59; --teal-soft:#ccfbf1; --ink:#13201e; --muted:#5b6b68; --line:#e2e8e6; --bg:#f4f7f5; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.6; }
+a { color: var(--teal); }
+.s-wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+.s-top { background: rgba(255,255,255,.96); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.s-top-in { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding-top: 12px; padding-bottom: 12px; }
+.s-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: var(--ink); text-decoration: none; }
+.s-logo small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); }
+.s-logo-mark { width: 38px; height: 38px; border-radius: 10px; background: var(--teal); display: grid; place-items: center; }
+.s-nav { display: flex; gap: 18px; margin-left: auto; }
+.s-nav a { color: var(--muted); font-weight: 600; font-size: 15px; text-decoration: none; }
+.s-nav a:hover { color: var(--ink); }
+.s-actions { display: flex; gap: 10px; }
+.s-btn { display: inline-block; border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 700; font-size: 15px; text-decoration: none; background: var(--teal); color: #fff; cursor: pointer; }
+.s-btn:hover { background: var(--teal-dark); }
+.s-btn.ghost { background: #fff; color: var(--ink); border: 1px solid #cbd5d1; }
+.s-navrow { display: flex; align-items: center; gap: 14px; padding-top: 16px; flex-wrap: wrap; }
+.back-btn { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 7px 14px; font-weight: 700; color: var(--ink); cursor: pointer; font: inherit; }
+.crumbs { color: var(--muted); font-size: 14px; }
+.crumbs a { color: var(--teal); }
+main.s-main { padding: 12px 0 64px; }
+main.s-main h1 { color: var(--teal-dark); line-height: 1.2; }
+main.s-main h2 { margin-top: 28px; font-size: 1.15rem; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; margin-top: 18px; }
+.draft { background: #fef3c7; border: 1px solid #d97706; padding: 10px 14px; border-radius: 8px; font-size: 14px; }
+.s-foot { border-top: 1px solid var(--line); background: #fff; padding: 22px 0; font-size: 14px; color: var(--muted); }
+.s-foot nav { display: flex; gap: 16px; flex-wrap: wrap; }
+.s-foot a { color: var(--muted); }
+/* contact form */
+.form { display: grid; gap: 14px; }
+.form label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+.form input, .form select, .form textarea { padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; }
+.form textarea { min-height: 120px; resize: vertical; }
+/* sitemap */
+.map-group { margin-top: 18px; }
+.map-group h2 { margin: 0 0 6px; font-size: 1.05rem; color: var(--ink); }
+.map-group ul { margin: 0; padding-left: 20px; }
+.map-group li { margin: 4px 0; }
+@media (max-width: 760px) {
+  .s-nav { order: 3; width: 100%; margin-left: 0; gap: 14px; overflow-x: auto; }
+}

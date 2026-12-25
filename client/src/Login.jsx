@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { SiteHeader, NavRow } from "./SiteNav.jsx";
 
 // Demo accounts for the sample society (fictional data). Rotate or remove before a real pilot.
 const DEMO = {
@@ -80,14 +81,8 @@ export default function Login() {
 
   return (
     <div className="lp login-page">
-      <header className="lp-top">
-        <div className="lp-wrap lp-top-in">
-          <a className="logo" href="/" aria-label="RWA Sewa home">
-            <span className="logo-mark" aria-hidden="true">🏠</span>
-            <span>RWA Sewa<small>Apki society, hamari seva</small></span>
-          </a>
-        </div>
-      </header>
+      <SiteHeader actions={<a className="btn ghost" href="/signup">Sign up</a>} />
+      <NavRow items={[{ label: "Home", href: "/" }, { label: googleStep ? "Join" : "Sign in" }]} />
 
       <main className="lp-wrap login-wrap">
         <section className="login-card" aria-labelledby="login-h">

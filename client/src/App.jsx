@@ -143,6 +143,8 @@ export default function App({ me, onLogout }) {
             <div className="logo-mark">🏠</div>
             <div>RWA Sewa<small>Apki society, hamari seva</small></div>
           </a>
+          <a className="topbar-link" href="/" title="RWA Sewa home">← Home</a>
+          <a className="topbar-link" href="/sitemap.html">Sitemap</a>
           <span className="society-pill">📍 {stats?.society?.name || "Green Valley Heights"}, {stats?.society?.area || "Delhi"}</span>
           <nav className="nav">
             {tabs.map(t => (
