@@ -68,7 +68,8 @@ async function currentUser(req) {
   const user = (db.users || []).find(u => u.id === data.uid);
   if (!user || user.active === false) return null;
   if ((data.v || 0) !== (user.sessionVersion || 0)) return null; // revoked by logout or password change
-  return user;
+  // A copy with this request's permissions (Secretary permissions come from the database, so changes apply at once).
+  return { ...user, perms: A.effectivePerms(user.role, db.secretaryPerms) };
 }
 const requireUser = (req, res, next) => wrap(async () => {
   if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
@@ -125,7 +126,7 @@ app.get("/api/auth/me", wrap(async (req, res) => {
   if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
   const user = await currentUser(req);
   if (!user) return res.status(401).json({ error: "Please sign in." });
-  res.json({ user: A.publicUser(user), permissions: A.permissionsFor(user.role) });
+  res.json({ user: A.publicUser(user), permissions: user.perms });
 }));
 
 app.post("/api/auth/login", wrap(async (req, res) => {
@@ -145,7 +146,7 @@ app.post("/api/auth/login", wrap(async (req, res) => {
   }
   A.clearFailures(key);
   res.setHeader("Set-Cookie", A.sessionCookie(A.signToken(user.id, user.sessionVersion || 0)));
-  res.json({ user: A.publicUser(user), permissions: A.permissionsFor(user.role) });
+  res.json({ user: A.publicUser(user), permissions: A.permissionsFor(user.role, db.secretaryPerms) });
 }));
 
 app.post("/api/auth/logout", wrap(async (req, res) => {
@@ -246,7 +247,24 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   };
   db.users.push(item); await saveDB(db);
   res.setHeader("Set-Cookie", [clear, A.sessionCookie(A.signToken(item.id, 0))]);
-  res.status(201).json({ user: A.publicUser(item), permissions: A.permissionsFor(item.role) });
+  res.status(201).json({ user: A.publicUser(item), permissions: A.permissionsFor(item.role, db.secretaryPerms) });
+}));
+
+// ---------- secretary permissions (super admin only) ----------
+// The super admin ticks which permissions the Secretary role has. Stored in the database.
+app.get("/api/roles/secretary", need("roles.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  res.json({ permissions: A.effectivePerms("secretary", db.secretaryPerms), available: A.SECRETARY_GRANTABLE });
+}));
+app.put("/api/roles/secretary", need("roles.manage"), wrap(async (req, res) => {
+  const list = req.body?.permissions;
+  if (!Array.isArray(list) || list.some(p => typeof p !== "string")) return res.status(400).json({ error: "permissions must be a list of permission names" });
+  const bad = list.filter(p => !A.SECRETARY_GRANTABLE.includes(p));
+  if (bad.length) return res.status(400).json({ error: "Not allowed for the Secretary role: " + bad.join(", ") });
+  const db = await loadDB();
+  db.secretaryPerms = [...new Set(list)];
+  await saveDB(db);
+  res.json({ permissions: A.effectivePerms("secretary", db.secretaryPerms), available: A.SECRETARY_GRANTABLE });
 }));
 
 // ---------- users (RWA office manages logins and roles) ----------
@@ -260,6 +278,7 @@ app.post("/api/users", need("users.manage"), wrap(async (req, res) => {
   const username = String(req.body?.username || "").trim().toLowerCase();
   if (!name || !USERNAME_RE.test(username)) return res.status(400).json({ error: "Name and a username (3–32 letters, digits, . _ -) are required." });
   if (!A.LIVE_ROLE_IDS.includes(role)) return res.status(400).json({ error: "Choose a valid role." });
+  if (role === "super_admin" && req.user.role !== "super_admin") return res.status(403).json({ error: "Only a super admin can make a super admin." });
   if (["owner", "tenant"].includes(role) && !flat) return res.status(400).json({ error: "Owners and tenants need a flat." });
   if (String(password || "").length < 8) return res.status(400).json({ error: "The password must be at least 8 characters." });
   const db = await loadDB(); db.users ||= [];
@@ -282,7 +301,10 @@ app.patch("/api/users/:id", need("users.manage"), wrap(async (req, res) => {
     next.email = email;
   }
   if (!A.LIVE_ROLE_IDS.includes(next.role)) return res.status(400).json({ error: "Choose a valid role." });
-  if (req.params.id === req.user.id && (next.active === false || next.role !== "rwa_admin")) {
+  if ((item.role === "super_admin" || next.role === "super_admin") && req.user.role !== "super_admin") {
+    return res.status(403).json({ error: "Only a super admin can change a super admin account." });
+  }
+  if (req.params.id === req.user.id && (next.active === false || next.role !== item.role)) {
     return res.status(400).json({ error: "You cannot disable or demote your own account." });
   }
   const activeAdmins = (db.users || []).filter(u => u.role === "rwa_admin" && u.active !== false && u.id !== item.id).length;

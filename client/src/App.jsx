@@ -66,7 +66,7 @@ export default function App({ me, onLogout }) {
   const perms = useMemo(() => new Set(me.permissions), [me]);
   const can = (p) => perms.has(p);
   const canAny = (...ps) => ps.some(p => perms.has(p));
-  const admin = user.role === "rwa_admin";
+  const admin = user.role === "rwa_admin" || user.role === "super_admin";
   const isProvider = user.role === "service_provider";
   const tabs = TABS.filter(t => TAB_ACCESS[t]({ can, canAny }));
   const [tab, setTab] = useState("Dashboard");

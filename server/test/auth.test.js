@@ -20,6 +20,7 @@ const fakeIdentity = (code) => ({
   "returning-owner": { sub: "g-owner-1", email: "linked.owner@gmail.com", email_verified: true, name: "Linked Owner" },
   "unverified": { sub: "g-bad-1", email: "fake@gmail.com", email_verified: false, name: "Fake" },
   "disabled": { sub: "g-dis-1", email: "disabled.person@gmail.com", email_verified: true, name: "Disabled" },
+  "super-admin": { sub: "g-super-1", email: "srsenp00@gmail.com", email_verified: true, name: "Founder" },
 }[code]);
 function fakeIdToken(claims) {
   const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -408,4 +409,46 @@ test("reminders: committee sends in-app reminders for unpaid dues once a day; ow
   const ownerView = await owner.req("GET", "/api/reminders");
   assert.ok(mine.data.some(r => r.flat !== "A-103"), "committee sees other flats too");
   assert.ok(ownerView.data.every(r => r.flat === "A-103"), "owner sees only their flat");
+});
+
+test("super admin: pre-created account for the founder email, only a super admin can grant the role, secretary permissions are set by super admin", async () => {
+  const committee = await login(...USERS.committee);
+  const list = await committee.req("GET", "/api/users");
+  const founder = list.data.find(u => u.email === "srsenp00@gmail.com");
+  assert.ok(founder, "founder account exists");
+  assert.equal(founder.role, "super_admin");
+  assert.equal(founder.verified, true);
+
+  // Committee cannot make a super admin or change the founder's account.
+  assert.equal((await committee.req("POST", "/api/users", { name: "Wannabe", username: "wannabe.admin", role: "super_admin", password: "Wannabe@2026" })).status, 403);
+  assert.equal((await committee.req("PATCH", `/api/users/${founder.id}`, { active: false })).status, 403);
+  assert.equal((await committee.req("GET", "/api/roles/secretary")).status, 403, "committee cannot read secretary permissions");
+
+  // Founder signs in with Google and gets every permission.
+  const j = jar();
+  assert.equal((await googleSignIn(j, "super-admin")).location, "/app");
+  const me = await j.go("GET", "/api/auth/me");
+  assert.equal(me.data.user.role, "super_admin");
+  assert.ok(me.data.permissions.includes("roles.manage") && me.data.permissions.includes("users.manage"));
+
+  // A secretary gets nothing until the super admin ticks permissions.
+  const sec = await committee.req("POST", "/api/users", { name: "Secretary Test", username: "secretary.test", role: "secretary", password: "Secretary@2026" });
+  assert.equal(sec.status, 201);
+  const secretary = await login("secretary.test", "Secretary@2026");
+  assert.equal((await secretary.req("GET", "/api/notices")).status, 403);
+  assert.equal((await secretary.req("POST", "/api/notices", { title: "x", body: "y" })).status, 403);
+  assert.equal((await secretary.req("GET", "/api/roles/secretary")).status, 403);
+  assert.deepEqual((await secretary.req("GET", "/api/auth/me")).data.permissions, []);
+
+  // Super admin ticks "notices.manage" and "notices.read" for the secretary; roles.manage cannot be given away.
+  assert.equal((await j.go("PUT", "/api/roles/secretary", { permissions: ["notices.read", "notices.manage", "roles.manage"] })).status, 400);
+  const put = await j.go("PUT", "/api/roles/secretary", { permissions: ["notices.read", "notices.manage"] });
+  assert.equal(put.status, 200);
+  assert.deepEqual(put.data.permissions.sort(), ["notices.manage", "notices.read"]);
+
+  // The change applies at once, without the secretary signing in again.
+  assert.equal((await secretary.req("GET", "/api/notices")).status, 200);
+  assert.equal((await secretary.req("POST", "/api/notices", { title: "Water shutdown", body: "Tuesday" })).status, 201);
+  assert.equal((await secretary.req("GET", "/api/users")).status, 403, "secretary still cannot manage users");
+  assert.equal((await secretary.req("PUT", "/api/roles/secretary", { permissions: [] })).status, 403);
 });
