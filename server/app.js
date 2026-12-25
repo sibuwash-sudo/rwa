@@ -102,13 +102,21 @@ const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", 
   "/auth/google/start", "/auth/google/callback", "/auth/google/pending", "/auth/google/complete"]);
 app.use("/api", (req, res, next) => (PUBLIC_API.has(req.path) ? next() : requireUser(req, res, next)));
 
+// The society the app is working in. The single-society record wins when it has a name; otherwise the first
+// society added on the Societies screen is used, so the header and hero follow what the super admin set up.
+function currentSociety(db) {
+  if (db.society && db.society.name) return db.society;
+  const first = (db.societies || [])[0];
+  return first ? { id: first.id, name: first.name, area: first.area || "", city: first.city || "Delhi", towers: first.towers ?? 0, flats: first.flats ?? 0 } : (db.society || {});
+}
+
 // ---------- health & stats ----------
 app.get("/api/health", (req, res) => res.json({ ok: true, name: "RWA Sewa", version: "0.1.0", time: new Date().toISOString(), db: dbStatus() }));
 
 app.get("/api/stats", wrap(async (req, res) => {
   const db = await loadDB();
   res.json({
-    society: db.society,
+    society: currentSociety(db),
     openComplaints: db.complaints.filter(c => c.status !== "Resolved").length,
     totalComplaints: db.complaints.length,
     notices: db.notices.length,
