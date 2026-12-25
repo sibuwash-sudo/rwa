@@ -7,12 +7,14 @@ const GROUPS = [
     { label: "Home", tab: "Home" },
   ] },
   { heading: "Society", items: [
+    { label: "Societies", tab: "Societies" },
     { label: "Add", tab: "Societies", anchor: "add-society" },
     { label: "Modify", tab: "Societies", anchor: "society-list" },
     { label: "Change permissions", tab: "Users & Roles", anchor: "secretary-permissions", needs: "roles.manage" },
   ] },
   { heading: "Members", items: [
     { label: "Approvals", tab: "Approvals" },
+    { label: "Users & Roles", tab: "Users & Roles" },
     { label: "Add new", tab: "Users & Roles", anchor: "add-user" },
     { label: "Modify", tab: "Users & Roles", anchor: "people" },
     { label: "Remove", tab: "Users & Roles", anchor: "people", hint: "Disables the login. It can be re-enabled." },
