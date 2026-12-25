@@ -13,27 +13,28 @@ const VIEW_OPTIONS = [
   { id: "gig_worker", label: "Guard / gig worker" },
   { id: "visitor", label: "Registered member" },
 ];
-function ViewAsPicker({ viewingAs, currentFlat }) {
-  const saved = getViewAs();
-  const [role, setRole] = useState(saved?.role || "");
-  const [flat, setFlat] = useState(saved?.flat || "");
-  const needsFlat = role === "owner" || role === "tenant";
+function ViewAsPicker({ viewingAs, currentRole, currentFlat }) {
+  // The select shows the role the server is actually using. A pending pick (owner/tenant) waits for a flat.
+  const [pending, setPending] = useState(null);
+  const [flat, setFlat] = useState(viewingAs && currentFlat !== "-" ? currentFlat : "");
+  const shown = pending ?? (viewingAs ? currentRole : "");
+  const needsFlat = shown === "owner" || shown === "tenant";
   const apply = (r, f) => { setViewAs(r ? { role: r, flat: f || "-" } : null); window.location.reload(); };
   return (
     <label className="view-as">
       <span>View as</span>
-      <select value={viewingAs ? role : ""} onChange={e => {
+      <select value={shown} onChange={e => {
         const r = e.target.value;
-        setRole(r);
-        if (!r) apply("", "");
-        else if (!(r === "owner" || r === "tenant")) apply(r, "-");
+        if (!r) { setPending(null); apply("", ""); return; }
+        if (r === "owner" || r === "tenant") { setPending(r); return; }
+        setPending(null); apply(r, "-");
       }}>
         <option value="">Super admin (me)</option>
         {VIEW_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>
       {needsFlat && (
         <input className="view-flat" placeholder="Flat e.g. A-103" value={flat} onChange={e => setFlat(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter") apply(role, flat.trim()); }} onBlur={() => flat.trim() && apply(role, flat.trim())} />
+          onKeyDown={e => { if (e.key === "Enter" && flat.trim()) apply(shown, flat.trim()); }} onBlur={() => flat.trim() && apply(shown, flat.trim())} />
       )}
     </label>
   );
@@ -192,7 +193,7 @@ export default function App({ me, onLogout }) {
           </nav>
           <div className="account" aria-label="Your account">
             {user.realRole === "super_admin" && (
-              <ViewAsPicker viewingAs={user.viewingAs} currentFlat={user.flat} />
+              <ViewAsPicker viewingAs={user.viewingAs} currentRole={user.role} currentFlat={user.flat} />
             )}
             <span className="avatar" aria-hidden="true">{(user.name || "?").trim().charAt(0).toUpperCase()}</span>
             <div className="account-text">
