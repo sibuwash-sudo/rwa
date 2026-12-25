@@ -224,8 +224,8 @@ export default function App({ me, onLogout }) {
       <header className="topbar">
         <div className="topbar-inner">
           <a className="logo" href="/" title="RWA Sewa home">
-            <div className="logo-mark" aria-hidden="true">🏠</div>
-            <div>RWA Sewa<small>Apki society, hamari seva</small></div>
+            <img className="logo-mark" src="/brand/logo-mark.png" alt="" width="38" height="38" />
+            <div><span className="brand-name">RWA Sewa</span><small>Apki society, hamari seva</small></div>
           </a>
           {stats?.society?.name && <span className="society-pill">📍 {stats.society.name}{stats.society.area ? `, ${stats.society.area}` : ""}</span>}
           <div className="account" aria-label="Your account">
