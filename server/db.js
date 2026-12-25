@@ -130,18 +130,23 @@ function saveFile(db) {
 function ensureUsers(db) {
   // Accounts created by Google sign-in have no passwordHash but have a googleSub: they are kept.
   const isLegacy = (u) => !u.passwordHash && !u.googleSub;
+  // Sign-ups from the approval-queue version wait as "pending"; they are now registered members.
+  let changed = false;
+  for (const u of (Array.isArray(db.users) ? db.users : [])) {
+    if (u.role === "pending") { u.role = "visitor"; changed = true; }
+  }
   if (!Array.isArray(db.users) || db.users.some(isLegacy)) {
     const seed = seedDB();
     const googleUsers = (Array.isArray(db.users) ? db.users : []).filter(u => u.googleSub);
     db.users = [...seed.users, ...googleUsers];
+    changed = true;
     // Link demo listings to their provider accounts, so the provider login sees its bookings.
     for (const svc of db.services || []) {
       const seeded = (seed.services || []).find(x => x.id === svc.id);
       if (seeded && seeded.ownerId && !svc.ownerId) svc.ownerId = seeded.ownerId;
     }
-    return true;
   }
-  return false;
+  return changed;
 }
 
 // ---------- public API ----------

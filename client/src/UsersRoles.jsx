@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { VerifyBadge } from "./VerifyBadge.jsx";
 
 // Committee-only panel: manage logins and roles. The server enforces users.manage on every call.
 const ROLE_OPTIONS = [
@@ -8,17 +9,15 @@ const ROLE_OPTIONS = [
   { id: "tenant", label: "Tenant" },
   { id: "service_provider", label: "Service provider" },
   { id: "gig_worker", label: "Guard / gig worker" },
+  { id: "visitor", label: "Registered member (not verified)" },
 ];
 const EMPTY = { name: "", username: "", role: "owner", flat: "", password: "", phone: "", email: "" };
-const roleLabel = (id) => ROLE_OPTIONS.find(r => r.id === id)?.label || id;
 
 export default function UsersRoles({ users, onChanged, onError, me }) {
   const [form, setForm] = useState(EMPTY);
   const [msg, setMsg] = useState("");
   const [roles, setRoles] = useState([]);
-  const [approveFlat, setApproveFlat] = useState({});
-  const pending = users.filter(u => u.role === "pending");
-  const people = users.filter(u => u.role !== "pending");
+  const people = users;
   const needsFlat = form.role === "owner" || form.role === "tenant";
 
   useEffect(() => { api.auth.roles().then(d => setRoles(d.roles)).catch(() => {}); }, []);
@@ -33,7 +32,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
     <>
       <div className="card">
         <h2>Users &amp; roles</h2>
-        <p className="sub">Each person has one role. Owners and tenants are tied to a flat. Only the RWA committee can change roles or add users. At least one active committee member must remain.</p>
+        <p className="sub">Anyone who signs up with Google becomes a registered member, which is not verified. Verify a member after you check who they are, and the ✓ Verified badge shows on their account. Owners and tenants are tied to a flat. At least one active committee member must remain.</p>
         <form className="form" onSubmit={e => {
           e.preventDefault();
           run(async () => {
@@ -54,35 +53,10 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
         </form>
         {msg && <p className="sub" style={{ marginTop: 10 }}>{msg}</p>}
 
-        {pending.length > 0 && (
-          <div className="item" style={{ borderColor: "var(--amber)" }}>
-            <h3>Waiting for approval ({pending.length})</h3>
-            <p className="sub" style={{ margin: "4px 0 10px" }}>These people signed in with Google and picked a role. They see nothing until you approve. Check the name, email and flat before you approve.</p>
-            {pending.map(u => {
-              const needsFlat = u.requestedRole === "owner" || u.requestedRole === "tenant";
-              const flat = approveFlat[u.id] ?? (u.flat && u.flat !== "-" ? u.flat : "");
-              return (
-                <div className="item" key={u.id}>
-                  <div className="item-head">
-                    <h3>{u.name} <span className="meta">· {u.email}</span></h3>
-                    <span className="pill">{roleLabel(u.requestedRole)}</span>
-                  </div>
-                  <div className="meta">Requested {needsFlat ? `flat ${u.flat || "—"}` : "no flat"} · Mobile {u.phone || "—"}</div>
-                  <div className="actions">
-                    {needsFlat && <input placeholder="Flat (e.g. A-103)" value={flat} onChange={e => setApproveFlat({ ...approveFlat, [u.id]: e.target.value })} />}
-                    <button className="btn small" onClick={() => run(() => api.updateUser(u.id, { role: u.requestedRole, flat: needsFlat ? flat : "-" }), `${u.name} approved as ${roleLabel(u.requestedRole)}.`)}>Approve</button>
-                    <button className="btn small secondary" onClick={() => run(() => api.updateUser(u.id, { active: false }), `${u.name}'s request was declined.`)}>Decline</button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
         {people.map(u => (
           <div className="item" key={u.id}>
             <div className="item-head">
-              <h3>{u.name} <span className="meta">· @{u.username}</span></h3>
+              <h3>{u.name} <span className="meta">· @{u.username}</span> <VerifyBadge verified={u.verified} /></h3>
               <span className={u.active ? "pill done" : "pill high"}>{u.active ? "Active" : "Disabled"}</span>
             </div>
             <div className="meta">
@@ -93,6 +67,9 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
                 <select value={u.role} onChange={e => run(() => api.updateUser(u.id, { role: e.target.value }), `Role updated for ${u.name}.`)}>
                   {ROLE_OPTIONS.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
                 </select>
+                <button className="btn small" onClick={() => run(() => api.updateUser(u.id, { verified: !u.verified }), `${u.name} is ${u.verified ? "no longer verified" : "now verified"}.`)}>
+                  {u.verified ? "Remove verification" : "Mark verified ✓"}
+                </button>
                 <button className="btn small secondary" onClick={() => run(() => api.updateUser(u.id, { active: !u.active }), `${u.name} ${u.active ? "disabled" : "enabled"}.`)}>
                   {u.active ? "Disable login" : "Enable login"}
                 </button>
@@ -100,7 +77,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
             )}
           </div>
         ))}
-        {people.length === 0 && pending.length === 0 && <div className="empty">No users yet.</div>}
+        {people.length === 0 && <div className="empty">No users yet.</div>}
       </div>
 
       <div className="card">

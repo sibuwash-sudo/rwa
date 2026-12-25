@@ -79,36 +79,49 @@ Each route checks one of these permissions. Record scope is applied in the route
 - **Signing key:** `AUTH_SECRET` (32+ characters) if set. Otherwise a key derived from `SUPABASE_SERVICE_ROLE_KEY` with HMAC, so no extra setup is needed. If neither is set in production, sign-in is **unavailable** (503). It never falls back to an insecure key. In local development a temporary random key is used.
 - **Public API routes:** `/api/health`, `/api/stats` (aggregate counts only), `/api/auth/roles`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, and the Google routes below. All other `/api` routes need a session.
 
-## Continue with Google
+## Continue with Google and sign-up
 
-Anyone with a Google account can sign in. Google proves who the person is. The role in our database decides what they see, so a Google sign-in never grants access by itself.
+Anyone with a Google account can sign up. Google proves the email. The role and the **verified** flag in our database decide what they see.
 
 **Flow**
 
-1. `/login` → **Continue with Google** → `GET /api/auth/google/start`. The server sets a signed, 10-minute `state` cookie and redirects to Google (OpenID Connect, scopes `openid email profile`).
-2. Google returns to `GET /api/auth/google/callback`. The server checks `state`, exchanges the code on the server (the client secret never reaches the browser), and checks the identity: issuer, audience, expiry, and `email_verified = true`.
-3. **Known person** (Google id already linked, or the verified email matches a user's `email`): signed in and sent to `/app`. The first matching sign-in stores the Google id on the account.
-4. **New person:** a signed 20-minute cookie holds the verified name and email, and they go to `/login?step=complete`. They enter a name, pick one of **owner, tenant, service provider, guard**, enter a flat if owner or tenant, and optionally a mobile. `POST /api/auth/google/complete` creates the account with `role: "pending"` and `requestedRole` set to their choice.
-5. **Pending accounts have no permissions.** They can sign in and see a "request received" screen. Every data route returns 403, and the committee sees them under **Waiting for approval** in Users & Roles. The committee approves (sets the role and flat) or declines (disables the login). Approval takes effect on their next request.
+1. `/signup` or `/login` → **Continue with Google** → `GET /api/auth/google/start`. The server sets a signed 10-minute `state` cookie and redirects to Google (OpenID Connect, `openid email profile`).
+2. Google returns to `GET /api/auth/google/callback`. The server checks `state`, exchanges the code on the server (the client secret never reaches the browser), and checks issuer, audience, expiry and `email_verified = true`.
+3. **Known person** (Google id or verified email already on an account): signed in and sent to `/app`.
+4. **New person:** a signed 20-minute cookie holds the verified name and email, and they go to `/login?step=complete`. They enter **name**, **10-digit mobile** and an optional **flat**. No role is asked. `POST /api/auth/google/complete` creates the account and signs them in.
+
+**What a new sign-up gets**
+
+- Role `visitor` ("Registered member (not verified)"), with `verified: false`.
+- Can read the **notice board** and the **service directory**. Cannot see flats, dues, complaints, visitors or meters. Cannot change any record.
+- The ✓ **Verified** badge is shown only when the RWA committee sets `verified: true` in Users & Roles, after it has checked who the person is.
+
+**Committee actions (Users & Roles)**
+
+- **Mark verified ✓** / **Remove verification**: sets the badge (`PATCH /api/users/:id` with `verified`).
+- Assign a role (owner, tenant, provider, guard, or the committee role). Owners and tenants should also get a flat. Changes apply on the next request.
+- Disable a login.
 
 **Rules**
 
-- The committee and office roles can never be self-selected. Only the committee assigns them.
+- The committee and office roles cannot be chosen at sign-up. Only the committee assigns them.
 - One email, one account. Creating or editing a user with an email already in use returns 409.
-- Pending users cannot sign in with a password, since they have none.
-- Demo and staff accounts keep username and password. Add a Google email to an existing account in Users & Roles to let its holder use Google too.
+- Accounts created by Google have no password. Staff accounts keep username and password. A Google email can be added to an existing account in Users & Roles.
+- Earlier sign-ups that were waiting for approval (`pending`) become `visitor` on the next load (`ensureUsers`).
 
 **Setup (once per environment)**
 
 1. Google Cloud Console → APIs & Services → Credentials → **Create OAuth client ID** → Web application.
-2. Authorised redirect URI: `https://<your-domain>/api/auth/google/callback`. Add one per domain (production, and the preview domain if you test there).
-3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Vercel (Production and Preview) as secrets. Optionally set `PUBLIC_URL` (for example `https://rwasewa.gritias.com`) so the redirect URI does not depend on the request host.
-4. Until these are set, the Google button redirects with a clear message and password sign-in keeps working.
+2. Authorised redirect URI: `https://<your-domain>/api/auth/google/callback`. Add one per domain.
+3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Vercel (Production and Preview; the secret as a secret). Optionally set `PUBLIC_URL`.
+4. Until these are set, the Google button redirects with a clear message and password sign-in still works.
 
-**Known limits**
+**Known limits (be honest)**
 
-- Sign-up is open to anyone with a Google account. A pending person sees nothing, but the committee must check each request (name, email, flat) before approving. Automatic checks against a flat register are not built.
+- **Anyone can sign up**, so the committee must verify members before trusting them. Only `visitor` access is open by default.
+- Notices are visible to every registered member. Keep notice-board posts free of sensitive resident information.
 - The ID token is read from Google's token endpoint over TLS and its claims are checked. Its signature is not checked again, which the OpenID Connect spec allows for that path.
+- Verification is manual. There is no automatic check against a flat register yet.
 
 ## Demo accounts (sample society only)
 

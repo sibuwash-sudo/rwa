@@ -18,12 +18,6 @@ const GOOGLE_ERRORS = {
   google_failed: "Google sign-in could not be completed. Please try again.",
   disabled: "This account is disabled. Contact the RWA office.",
 };
-const SIGNUP_ROLES = {
-  owner: "Flat owner (incl. non-resident)",
-  tenant: "Tenant",
-  service_provider: "Service provider",
-  gig_worker: "Guard / gig worker",
-};
 
 // Only same-site paths are allowed after sign-in (no open redirects).
 function safeNext() {
@@ -40,7 +34,7 @@ export default function Login() {
   const [error, setError] = useState(GOOGLE_ERRORS[params.get("error")] || "");
   const [busy, setBusy] = useState(false);
   const [gInfo, setGInfo] = useState(null);
-  const [gForm, setGForm] = useState({ name: "", role: "owner", flat: "", phone: "" });
+  const [gForm, setGForm] = useState({ name: "", flat: "", phone: "" });
 
   useEffect(() => {
     api.auth.roles().then(d => { setRoles(d.roles); setUpcoming(d.upcoming || []); }).catch(() => setRoles([]));
@@ -101,26 +95,19 @@ export default function Login() {
           <h1 id="login-h">Sign in to RWA Sewa</h1>
           {googleStep ? (
             <>
-              <p className="sub">Signed in with Google as <b>{gInfo?.email || "…"}</b>. Tell the RWA office who you are and which role you are. The committee approves your request before you see any society details.</p>
+              <p className="sub">Signed in with Google as <b>{gInfo?.email || "…"}</b>. Add your name and mobile, and you are in. The RWA office can verify you later, and verified members get a ✓ badge.</p>
               <form className="login-form" onSubmit={submitGoogle}>
                 <label>Full name
                   <input autoComplete="name" required value={gForm.name} onChange={e => setGForm({ ...gForm, name: e.target.value })} />
                 </label>
-                <label>I am a
-                  <select value={gForm.role} onChange={e => setGForm({ ...gForm, role: e.target.value })}>
-                    {Object.entries(SIGNUP_ROLES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                  </select>
+                <label>Mobile number
+                  <input autoComplete="tel" inputMode="tel" required placeholder="10-digit mobile" value={gForm.phone} onChange={e => setGForm({ ...gForm, phone: e.target.value })} />
                 </label>
-                {(gForm.role === "owner" || gForm.role === "tenant") && (
-                  <label>Flat number
-                    <input required placeholder="e.g. A-103" value={gForm.flat} onChange={e => setGForm({ ...gForm, flat: e.target.value })} />
-                  </label>
-                )}
-                <label>Mobile (optional)
-                  <input autoComplete="tel" value={gForm.phone} onChange={e => setGForm({ ...gForm, phone: e.target.value })} />
+                <label>Flat number (optional)
+                  <input placeholder="e.g. A-103" value={gForm.flat} onChange={e => setGForm({ ...gForm, flat: e.target.value })} />
                 </label>
                 {error && <div className="error" role="alert">⚠️ {error}</div>}
-                <button className="btn big" type="submit" disabled={busy || !gInfo}>{busy ? "Sending…" : "Send request"}</button>
+                <button className="btn big" type="submit" disabled={busy || !gInfo}>{busy ? "Joining…" : "Join RWA Sewa"}</button>
               </form>
             </>
           ) : (

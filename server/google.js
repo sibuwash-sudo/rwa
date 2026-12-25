@@ -2,7 +2,7 @@
 //
 // Google only tells us who the person is (a verified email and a stable subject id).
 // What they can see is still decided by the role stored in the database (server/auth.js).
-// A brand-new Google sign-up gets role "pending" until the RWA committee approves it.
+// A brand-new Google sign-up becomes a registered member (role "visitor", not verified).
 //
 // Configuration (server environment only, never sent to the browser):
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  — OAuth 2.0 Web client from Google Cloud Console
@@ -17,7 +17,6 @@ const STATE_COOKIE = "rwa_oauth";
 const SIGNUP_COOKIE = "rwa_gsignup";
 const STATE_MS = 10 * 60 * 1000;   // time allowed to finish the Google screen
 const SIGNUP_MS = 20 * 60 * 1000;  // time allowed to fill in the sign-up form
-const SIGNUP_ROLES = ["owner", "tenant", "service_provider", "gig_worker"]; // committee-only roles are never self-selected
 
 function config() {
   return {
@@ -105,6 +104,6 @@ function verifyClaims(idToken) {
 function newState() { return crypto.randomBytes(24).toString("base64url"); }
 
 module.exports = {
-  STATE_COOKIE, SIGNUP_COOKIE, STATE_MS, SIGNUP_MS, SIGNUP_ROLES,
+  STATE_COOKIE, SIGNUP_COOKIE, STATE_MS, SIGNUP_MS,
   configured, authUrl, cookieHeader, clearHeader, exchangeCode, verifyClaims, newState, redirectUri,
 };
