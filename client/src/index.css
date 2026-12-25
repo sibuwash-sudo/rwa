@@ -351,3 +351,23 @@ body { background: var(--apple-bg); color: var(--apple-ink); font-family: var(--
 .account-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
 .account-role { font-size: 13px; color: var(--muted); line-height: 1.4; margin-top: 2px; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .account-menu { width: calc(100vw - 24px); } }
+
+/* ---------- Side panel navigation (replaces the top tab bar) ---------- */
+.app-shell { display: flex; align-items: flex-start; gap: 0; }
+.app-shell > main.wrap { flex: 1; min-width: 0; }
+.side { width: 232px; flex: none; position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; margin: 16px 0 0 20px; padding: 10px; background: #fff; border-radius: 20px; box-shadow: var(--apple-shadow); }
+.side-group + .side-group { margin-top: 4px; }
+.side-heading { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--apple-muted); padding: 12px 10px 6px; }
+.side-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 10px; font: inherit; font-size: 14px; color: var(--apple-ink); cursor: pointer; }
+.side-item:hover { background: #f2f2f5; }
+.side-item.active { background: var(--teal-soft); color: var(--teal-dark); font-weight: 600; }
+.side-item:focus-visible { outline: none; box-shadow: var(--focus); }
+@media (max-width: 900px) {
+  .app-shell { flex-direction: column; }
+  .side { position: static; width: auto; max-height: none; overflow-x: auto; overflow-y: hidden; margin: 12px 12px 0; padding: 6px; display: flex; gap: 6px; border-radius: 16px; }
+  .side-group { display: flex; gap: 2px; flex: none; align-items: center; }
+  .side-group + .side-group { margin-top: 0; padding-left: 6px; margin-left: 6px; border-left: 1px solid var(--apple-line); }
+  .side-heading { display: none; }
+  .side-item { white-space: nowrap; flex: none; padding: 7px 10px; }
+  .app-shell > main.wrap { width: 100%; }
+}
