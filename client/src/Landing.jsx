@@ -144,7 +144,7 @@ export default function Landing() {
           </div>
         </section>
 
-        <section className="lp-sec" aria-labelledby="people-h">
+        <section className="lp-sec" id="people" aria-labelledby="people-h">
           <div className="lp-wrap">
             <p className="eyebrow">Built for people, not paperwork</p>
             <h2 id="people-h">Less chasing, more time for neighbours</h2>
@@ -189,7 +189,7 @@ export default function Landing() {
           </div>
         </section>
 
-        <section className="lp-sec alt" aria-labelledby="privacy-h">
+        <section className="lp-sec alt" id="privacy" aria-labelledby="privacy-h">
           <div className="lp-wrap privacy">
             <div>
               <p className="eyebrow">Privacy by design</p>
