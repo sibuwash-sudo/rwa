@@ -32,7 +32,6 @@ const GROUPS = [
   ] },
   { heading: "Settings", items: [
     { label: "Change password", action: "changePassword" },
-    { label: "Role matrix", tab: "Users & Roles", anchor: "role-matrix", needs: "users.manage" },
     { label: "Help & contact", href: "/contact.html" },
     { label: "Privacy", href: "/privacy.html" },
     { label: "Sitemap", href: "/sitemap.html" },

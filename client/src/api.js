@@ -42,7 +42,7 @@ export const api = {
     googlePending: () => req("/api/auth/google/pending"),
     googleComplete: (b) => req("/api/auth/google/complete", { method: "POST", body: JSON.stringify(b) }),
   },
-  users: () => req("/api/users"),
+  users: (q) => req(`/api/users${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   approvals: () => req("/api/approvals"),
   socRequestContext: () => req("/api/society-requests/context"),
   socRequests: () => req("/api/society-requests"),
