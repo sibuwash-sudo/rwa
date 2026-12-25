@@ -872,6 +872,79 @@ app.patch("/api/flats/:id", need("flats.manage"), wrap(async (req, res) => {
   await saveDB(db); res.json(item);
 }));
 
+// ---------- flat setup: flat types, blocks/buildings, floors, and where each flat sits ----------
+// A flat keeps its number (e.g. A-101). Blocks and floors are the society's own list; a flat is placed by
+// pointing at one block, one floor of that block, and one type. Nothing here changes ownership or dues.
+const setupName = (v) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const setupCollections = async () => { const db = await loadDB(); db.flatTypes ||= []; db.blocks ||= []; db.floors ||= []; db.flats ||= []; return db; };
+app.get("/api/flat-setup", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  res.json({ types: db.flatTypes, blocks: db.blocks, floors: db.floors });
+}));
+app.post("/api/flat-types", need("flats.manage"), wrap(async (req, res) => {
+  const name = setupName(req.body?.name);
+  if (!name) return res.status(400).json({ error: "Enter a name for the flat type, e.g. 2 BHK." });
+  const db = await setupCollections();
+  if (db.flatTypes.some(t => sameName(t.name, name))) return res.status(409).json({ error: `"${name}" is already a flat type.` });
+  const item = { id: uid("t"), name };
+  db.flatTypes.push(item); await saveDB(db); res.status(201).json(item);
+}));
+app.delete("/api/flat-types/:id", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  const used = db.flats.filter(f => f.typeId === req.params.id).length;
+  if (used) return res.status(409).json({ error: `${used} flat(s) use this type. Move them to another type first.` });
+  db.flatTypes = db.flatTypes.filter(t => t.id !== req.params.id); await saveDB(db); res.json({ ok: true });
+}));
+app.post("/api/blocks", need("flats.manage"), wrap(async (req, res) => {
+  const name = setupName(req.body?.name);
+  if (!name) return res.status(400).json({ error: "Enter a name for the block or building, e.g. Block A." });
+  const db = await setupCollections();
+  if (db.blocks.some(b => sameName(b.name, name))) return res.status(409).json({ error: `"${name}" already exists.` });
+  const item = { id: uid("b"), name };
+  db.blocks.push(item); await saveDB(db); res.status(201).json(item);
+}));
+app.delete("/api/blocks/:id", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  if (db.flats.some(f => f.blockId === req.params.id)) return res.status(409).json({ error: "Flats are placed in this block. Move them first." });
+  if (db.floors.some(f => f.blockId === req.params.id)) return res.status(409).json({ error: "This block has floors. Remove its floors first." });
+  db.blocks = db.blocks.filter(b => b.id !== req.params.id); await saveDB(db); res.json({ ok: true });
+}));
+// Add one or more floors to a block in one go: labels like "Ground, 1, 2, 3". Existing labels are skipped.
+app.post("/api/floors", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  const block = db.blocks.find(b => b.id === req.body?.blockId);
+  if (!block) return res.status(400).json({ error: "Choose the block these floors belong to." });
+  const labels = (Array.isArray(req.body?.labels) ? req.body.labels : String(req.body?.labels || "").split(","))
+    .map(setupName).filter(Boolean);
+  if (labels.length === 0) return res.status(400).json({ error: "Enter at least one floor, e.g. Ground, 1, 2." });
+  const added = [];
+  for (const label of labels) {
+    if (db.floors.some(f => f.blockId === block.id && sameName(f.label, label))) continue;
+    if (added.some(f => sameName(f.label, label))) continue;
+    added.push({ id: uid("fl"), blockId: block.id, label });
+  }
+  db.floors.push(...added); await saveDB(db);
+  res.status(201).json({ added: added.length, skipped: labels.length - added.length, floors: added });
+}));
+app.delete("/api/floors/:id", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  if (db.flats.some(f => f.floorId === req.params.id)) return res.status(409).json({ error: "Flats are placed on this floor. Move them first." });
+  db.floors = db.floors.filter(f => f.id !== req.params.id); await saveDB(db); res.json({ ok: true });
+}));
+// Place one flat: its block, floor (must belong to that block) and type. Empty values clear the placement.
+app.patch("/api/flats/:id/location", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  const flat = db.flats.find(x => x.id === req.params.id);
+  if (!flat) return res.status(404).json({ error: "not found" });
+  const blockId = req.body?.blockId || null, floorId = req.body?.floorId || null, typeId = req.body?.typeId || null;
+  if (blockId && !db.blocks.some(b => b.id === blockId)) return res.status(400).json({ error: "Unknown block." });
+  if (floorId && !db.floors.some(f => f.id === floorId && f.blockId === blockId)) return res.status(400).json({ error: "That floor is not in the chosen block." });
+  if (typeId && !db.flatTypes.some(t => t.id === typeId)) return res.status(400).json({ error: "Unknown flat type." });
+  Object.assign(flat, { blockId, floorId, typeId });
+  await saveDB(db); res.json(flat);
+}));
+
 // ---------- RWA dues (record / payment / receipt / reminders) ----------
 // Owners see their own flat's dues and receipts. Tenants and other roles do not see dues.
 app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {

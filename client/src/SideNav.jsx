@@ -19,6 +19,7 @@ const GROUPS = [
     { label: "Approvals", tab: "Approvals", badge: "approvals" },
     { label: "Users & Roles", tab: "Users & Roles" },
     { label: "Add new", tab: "Add user" },
+    { label: "Flats", tab: "Flats setup", needs: "flats.manage" },
   ] },
   { heading: "Work", items: [
     { label: "Complaints", tab: "Complaints", badge: "complaints" },
