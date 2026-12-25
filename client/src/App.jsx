@@ -233,6 +233,9 @@ export default function App({ me, onLogout }) {
                     </div>
                   </div>
                 </div>
+                {user.viewingAs && (
+                  <button type="button" className="account-menu-item" onClick={() => { setViewAs(null); window.location.reload(); }}>← Back to super admin</button>
+                )}
                 {user.realRole === "super_admin" && (
                   <div className="account-menu-row"><ViewAsPicker viewingAs={user.viewingAs} currentRole={user.role} currentFlat={user.flat} /></div>
                 )}
@@ -255,17 +258,6 @@ export default function App({ me, onLogout }) {
             <h1>RWA Sewa — society management, ek saath.</h1>
             <p>Complaints, notices, gate visitors and local services for residents, the committee and providers.</p>
           </div>
-          <div className="hero-society">
-            <span className="hero-kicker">{getDemo() ? "Demo society" : "Society"}</span>
-            {stats?.society?.name ? (
-              <>
-                <b>{stats.society.name}</b>
-                <span className="hero-meta">{[stats.society.area, `${stats.society.flats ?? 0} flats`, `${stats.society.towers ?? 0} towers`].filter(Boolean).join(" · ")}</span>
-              </>
-            ) : (
-              <span className="hero-meta">Not set up yet</span>
-            )}
-          </div>
         </section>
 
         {getDemo() && ["rwa_admin", "super_admin"].includes(user.realRole || user.role) && (
@@ -276,7 +268,6 @@ export default function App({ me, onLogout }) {
         {user.viewingAs && (
           <div className="view-banner">
             You are viewing as <b>{user.roleLabel}</b>{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}. This shows only what that role can see.
-            <button type="button" className="account-btn" onClick={() => { setViewAs(null); window.location.reload(); }}>Back to super admin</button>
           </div>
         )}
 
