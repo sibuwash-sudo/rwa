@@ -338,3 +338,9 @@ body { background: var(--apple-bg); color: var(--apple-ink); font-family: var(--
   .hero-society { text-align: left; }
   .ov-tiles { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Footer: quiet, professional, links to public pages */
+.app-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 28px 0 0; padding: 18px 4px 0; border-top: 1px solid var(--apple-line); font-size: 13px; color: var(--apple-muted); }
+.app-footer nav { display: flex; gap: 18px; }
+.app-footer a { color: var(--apple-muted); text-decoration: none; }
+.app-footer a:hover { color: var(--apple-ink); text-decoration: underline; }
