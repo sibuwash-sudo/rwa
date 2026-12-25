@@ -120,6 +120,7 @@ const PERMS = {
   "meters.manage":       ["rwa_admin"],
   "users.manage":        ["rwa_admin"],
   "roles.manage":        ["super_admin"], // choose Secretary permissions; super admin only
+  "societies.manage":    ["super_admin"], // list and add societies and their chairpersons; super admin only
 };
 // Permissions a super admin may give to the Secretary role (roles.manage is never given away).
 const SECRETARY_GRANTABLE = Object.keys(PERMS).filter(p => p !== "roles.manage");

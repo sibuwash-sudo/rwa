@@ -452,3 +452,40 @@ test("super admin: pre-created account for the founder email, only a super admin
   assert.equal((await secretary.req("GET", "/api/users")).status, 403, "secretary still cannot manage users");
   assert.equal((await secretary.req("PUT", "/api/roles/secretary", { permissions: [] })).status, 403);
 });
+
+test("societies: super admin adds a society with chairpersons; phones are masked; committee cannot see the list", async () => {
+  const committee = await login(...USERS.committee);
+  assert.equal((await committee.req("GET", "/api/societies")).status, 403);
+  const j = jar();
+  await googleSignIn(j, "super-admin");
+  const list = await j.go("GET", "/api/societies");
+  assert.equal(list.status, 200);
+  assert.ok(list.data.length >= 1, "the existing society is listed");
+  assert.equal(list.data[0].name, "Green Valley Heights");
+
+  const bad = await j.go("POST", "/api/societies", { name: "", area: "X" });
+  assert.equal(bad.status, 400);
+  const badPhone = await j.go("POST", "/api/societies", { name: "Test Nagar", area: "Dwarka", towers: 2, flats: 40, chairpersons: [{ title: "Chairman", name: "A", phone: "123" }] });
+  assert.equal(badPhone.status, 400);
+  const badTitle = await j.go("POST", "/api/societies", { name: "Test Nagar", area: "Dwarka", towers: 2, flats: 40, chairpersons: [{ title: "Boss", name: "A" }] });
+  assert.equal(badTitle.status, 400);
+
+  const made = await j.go("POST", "/api/societies", { name: "Test Nagar", area: "Dwarka Sector 9", city: "Delhi", towers: 2, flats: 40,
+    chairpersons: [{ title: "Chairman", name: "Ravi Kumar", phone: "9876500011", email: "Ravi@Example.com" }, { title: "Secretary", name: "Asha Singh" }] });
+  assert.equal(made.status, 201);
+  assert.equal(made.data.chairpersons.length, 2);
+  assert.equal(made.data.chairpersons[0].phone, "••••••••11", "phone is masked in the response");
+  assert.equal(made.data.chairpersons[0].email, "ravi@example.com");
+  assert.equal((await j.go("POST", "/api/societies", { name: "test nagar", area: "dwarka sector 9", towers: 1, flats: 1 })).status, 409, "duplicate refused");
+
+  // Edit: send back the masked phone and the chairperson id; the stored number is kept.
+  const cp = made.data.chairpersons[0];
+  const edited = await j.go("PATCH", `/api/societies/${made.data.id}`, { name: "Test Nagar", area: "Dwarka Sector 9", towers: 3, flats: 50,
+    chairpersons: [{ id: cp.id, title: "President", name: "Ravi Kumar", phone: cp.phone }] });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.towers, 3);
+  assert.equal(edited.data.chairpersons.length, 1);
+  assert.equal(edited.data.chairpersons[0].title, "President");
+  assert.equal(edited.data.chairpersons[0].phone, "••••••••11", "stored phone kept");
+  assert.equal((await committee.req("PATCH", `/api/societies/${made.data.id}`, { name: "x", area: "y" })).status, 403);
+});

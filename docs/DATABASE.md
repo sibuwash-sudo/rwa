@@ -113,6 +113,13 @@ The Phase 1 steps 2–4 tables (fee schedules, receipts as their own table, owne
 - Users with role `super_admin` have every permission. Only a super admin can create a super admin or change one.
 - The founder account is created at first start from the list `SUPER_ADMIN_EMAILS` in `server/db.js`. Sign in with Google using that email.
 
+## Societies (super admin)
+
+- `societies`: `{ id, name, area, city, towers, flats, chairpersons: [{ id, title, name, phone, email }], createdAt }`. The existing single society becomes the first entry, with id kept.
+- `title` is one of Chairman, President, Secretary, Treasurer, Member. `phone` is stored as 10 digits and returned masked.
+- Only a super admin can list, add or edit societies (`societies.manage`).
+- Not yet done: records (flats, dues, complaints, users) are still in one society. Each society needs its own records before its figures can be shown separately.
+
 ## Local testing
 
 ```bash

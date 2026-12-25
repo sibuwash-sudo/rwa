@@ -250,6 +250,77 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   res.status(201).json({ user: A.publicUser(item), permissions: A.permissionsFor(item.role, db.secretaryPerms) });
 }));
 
+// ---------- societies and chairpersons (super admin only) ----------
+const CHAIR_TITLES = ["Chairman", "President", "Secretary", "Treasurer", "Member"];
+const digits = (v) => String(v || "").replace(/\D/g, "");
+// Validates the chairperson list. Returns { list } or { error }.
+function cleanChairpersons(input) {
+  if (input === undefined) return { list: null };
+  if (!Array.isArray(input)) return { error: "chairpersons must be a list" };
+  const list = [];
+  for (const c of input) {
+    const name = String(c?.name || "").trim();
+    const title = String(c?.title || "");
+    if (!name) return { error: "Each chairperson needs a name" };
+    if (!CHAIR_TITLES.includes(title)) return { error: "Title must be one of: " + CHAIR_TITLES.join(", ") };
+    // A masked number (••••••••42) sent back by the dashboard means "keep the stored number".
+    const raw = String(c.phone || "");
+    const phone = raw.includes("•") ? "" : digits(raw);
+    if (phone && phone.length !== 10) return { error: "Mobile numbers must be 10 digits" };
+    const email = String(c.email || "").trim().toLowerCase();
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid email for " + name };
+    list.push({ id: c.id || uid("cp"), title, name, phone, email });
+  }
+  return { list };
+}
+const publicSociety = (s) => ({ ...s, chairpersons: (s.chairpersons || []).map(c => ({ ...c, phone: maskPhone(c.phone) })) });
+const societyFields = (req) => {
+  const b = req.body || {};
+  const name = String(b.name || "").trim();
+  const area = String(b.area || "").trim();
+  const city = String(b.city || "Delhi").trim();
+  const towers = Number(b.towers ?? 0), flats = Number(b.flats ?? 0);
+  return { name, area, city, towers, flats };
+};
+app.get("/api/societies", need("societies.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  res.json((db.societies || []).map(publicSociety));
+}));
+app.post("/api/societies", need("societies.manage"), wrap(async (req, res) => {
+  const f = societyFields(req);
+  if (!f.name || !f.area) return res.status(400).json({ error: "Society name and area are required" });
+  if (!Number.isInteger(f.towers) || f.towers < 0 || !Number.isInteger(f.flats) || f.flats < 0) return res.status(400).json({ error: "Towers and flats must be whole numbers" });
+  const cp = cleanChairpersons(req.body?.chairpersons);
+  if (cp.error) return res.status(400).json({ error: cp.error });
+  const db = await loadDB(); db.societies ||= [];
+  if (db.societies.some(s => s.name.toLowerCase() === f.name.toLowerCase() && s.area.toLowerCase() === f.area.toLowerCase())) {
+    return res.status(409).json({ error: "A society with this name and area already exists" });
+  }
+  const item = { id: uid("soc"), ...f, chairpersons: cp.list || [], createdAt: new Date().toISOString() };
+  db.societies.push(item); await saveDB(db);
+  res.status(201).json(publicSociety(item));
+}));
+app.patch("/api/societies/:id", need("societies.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.societies || []).find(s => s.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  const f = societyFields(req);
+  if (!f.name || !f.area) return res.status(400).json({ error: "Society name and area are required" });
+  if (!Number.isInteger(f.towers) || f.towers < 0 || !Number.isInteger(f.flats) || f.flats < 0) return res.status(400).json({ error: "Towers and flats must be whole numbers" });
+  const cp = cleanChairpersons(req.body?.chairpersons);
+  if (cp.error) return res.status(400).json({ error: cp.error });
+  Object.assign(item, f);
+  if (cp.list) {
+    // Keep the stored phone and email when the client sends back a masked phone.
+    item.chairpersons = cp.list.map(c => {
+      const old = (item.chairpersons || []).find(o => o.id === c.id);
+      return { ...c, phone: c.phone || (old ? old.phone : "") };
+    });
+  }
+  await saveDB(db);
+  res.json(publicSociety(item));
+}));
+
 // ---------- secretary permissions (super admin only) ----------
 // The super admin ticks which permissions the Secretary role has. Stored in the database.
 app.get("/api/roles/secretary", need("roles.manage"), wrap(async (req, res) => {
