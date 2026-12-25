@@ -1,39 +1,60 @@
 // Side panel: grouped sections (heading, then items). Items jump to a screen and, where it helps,
-// to one section on it (for example Society → Add goes to the add-society form).
-// Items a role cannot use are hidden, and groups with no visible items are hidden too.
+// to one section on it. Items a role cannot use are hidden, and groups with no visible items are hidden too.
+// Item kinds: tab (opens a screen, optional anchor), href (plain link), action (named callback).
 const GROUPS = [
   { heading: "Dashboards", items: [
-    { label: "Overview", tab: "Overview", needs: null },
+    { label: "Overview", tab: "Overview" },
     { label: "Home", tab: "Home" },
   ] },
+  { heading: "Accounts", items: [
+    { label: "Dues & receipts", tab: "Flats & Dues", badge: "dues", needs: "dues.read.all" },
+    { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
+  ] },
   { heading: "Society", items: [
+    { label: "Societies", tab: "Societies" },
     { label: "Add", tab: "Societies", anchor: "add-society" },
     { label: "Modify", tab: "Societies", anchor: "society-list" },
     { label: "Change permissions", tab: "Users & Roles", anchor: "secretary-permissions", needs: "roles.manage" },
   ] },
   { heading: "Members", items: [
-    { label: "Approvals", tab: "Approvals" },
+    { label: "Approvals", tab: "Approvals", badge: "approvals" },
+    { label: "Users & Roles", tab: "Users & Roles" },
     { label: "Add new", tab: "Users & Roles", anchor: "add-user" },
     { label: "Modify", tab: "Users & Roles", anchor: "people" },
     { label: "Remove", tab: "Users & Roles", anchor: "people", hint: "Disables the login. It can be re-enabled." },
   ] },
   { heading: "Work", items: [
-    { label: "Complaints", tab: "Complaints" },
+    { label: "Complaints", tab: "Complaints", badge: "complaints" },
     { label: "Notices", tab: "Notices" },
     { label: "Services", tab: "Services" },
     { label: "Gate / Visitors", tab: "Gate / Visitors" },
-    { label: "Flats & Dues", tab: "Flats & Dues" },
+  ] },
+  { heading: "Settings", items: [
+    { label: "Change password", action: "changePassword" },
+    { label: "Role matrix", tab: "Users & Roles", anchor: "role-matrix", needs: "users.manage" },
+    { label: "Help & contact", href: "/contact.html" },
+    { label: "Privacy", href: "/privacy.html" },
+    { label: "Sitemap", href: "/sitemap.html" },
   ] },
 ];
 
-export default function SideNav({ tabs, tab, target, go, can }) {
-  const visible = (item) => tabs.includes(item.tab) && (!item.needs || can(item.needs));
+export default function SideNav({ tabs, tab, target, go, can, badges = {}, actions = {} }) {
+  const visible = (item) => {
+    if (item.tab && !tabs.includes(item.tab)) return false;
+    return !item.needs || can(item.needs);
+  };
   // Highlight: a section item is active only while its tab is open and it was the last one picked.
   const isActive = (item) => {
-    if (item.tab !== tab) return false;
+    if (!item.tab || item.tab !== tab) return false;
     const picked = target.tab === tab;
     return item.anchor ? picked && target.anchor === item.anchor : !(picked && target.anchor);
   };
+  const body = (item) => (
+    <>
+      <span>{item.label}</span>
+      {item.badge && badges[item.badge] > 0 && <span className="side-badge">{badges[item.badge]}</span>}
+    </>
+  );
   return (
     <aside className="side" aria-label="Sections">
       {GROUPS.map(g => {
@@ -42,14 +63,20 @@ export default function SideNav({ tabs, tab, target, go, can }) {
         return (
           <div className="side-group" key={g.heading}>
             <div className="side-heading">{g.heading}</div>
-            {items.map(item => (
-              <button key={`${item.tab}-${item.label}`} type="button" title={item.hint || item.label}
-                className={`side-item${isActive(item) ? " active" : ""}`}
-                aria-current={isActive(item) ? "page" : undefined}
-                onClick={() => go(item.tab, item.anchor || null)}>
-                {item.label}
-              </button>
-            ))}
+            {items.map(item => {
+              const key = `${g.heading}-${item.label}`;
+              if (item.href) return <a key={key} className="side-item" href={item.href}>{body(item)}</a>;
+              if (item.action) return <button key={key} type="button" className="side-item" onClick={() => actions[item.action]?.()}>{body(item)}</button>;
+              const active = isActive(item);
+              return (
+                <button key={key} type="button" title={item.hint || item.label}
+                  className={`side-item${active ? " active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => go(item.tab, item.anchor || null)}>
+                  {body(item)}
+                </button>
+              );
+            })}
           </div>
         );
       })}
