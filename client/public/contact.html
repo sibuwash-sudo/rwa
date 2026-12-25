@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="index, follow" />
+  <title>Contact us — RWA Sewa</title>
+  <meta name="description" content="Contact RWA Sewa for a demo for your RWA, help with sign-in, or a privacy request." />
+  <link rel="canonical" href="https://rwasewa.gritias.com/contact.html" />
+  <link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+<header class="s-top">
+  <div class="s-wrap s-top-in">
+    <a class="s-logo" href="/" aria-label="RWA Sewa home"><span class="s-logo-mark" aria-hidden="true">🏠</span><span>RWA Sewa<small>Apki society, hamari seva</small></span></a>
+    <nav class="s-nav" aria-label="Main">
+      <a href="/#features">Features</a>
+      <a href="/#faq">FAQ</a>
+      <a href="/contact.html" aria-current="page">Contact</a>
+      <a href="/sitemap.html">Sitemap</a>
+    </nav>
+    <div class="s-actions">
+      <a class="s-btn ghost" href="/login">Sign in</a>
+      <a class="s-btn" href="/signup">Sign up</a>
+    </div>
+  </div>
+</header>
+
+<main class="s-wrap s-main">
+  <div class="s-navrow">
+    <button type="button" class="back-btn" onclick="history.length > 1 ? history.back() : (location.href = '/')">← Back</button>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <span aria-current="page">Contact us</span></nav>
+  </div>
+
+  <h1>Contact us</h1>
+  <p>Tell us about your RWA, ask a question, or request a demo. We will reply by email.</p>
+
+  <section class="card" aria-labelledby="direct-h">
+    <h2 id="direct-h" style="margin-top:0">Email us directly</h2>
+    <p>Email <a href="mailto:help@rwasewa.in">help@rwasewa.in</a> or call/text <a href="tel:+919354547375">+91 93545 47375</a>.</p>
+    <p>Please include your RWA or society name and your flat number, if you have one.</p>
+  </section>
+
+  <section class="card" aria-labelledby="form-h">
+    <h2 id="form-h" style="margin-top:0">Send a message</h2>
+    <p>The form opens your email app with the message filled in. Check it, then press send.</p>
+    <form class="form" id="contact-form">
+      <label>Your name
+        <input name="name" required autocomplete="name" />
+      </label>
+      <label>Your email or mobile
+        <input name="contact" required autocomplete="email" />
+      </label>
+      <label>Your RWA or society name (optional)
+        <input name="society" />
+      </label>
+      <label>What is this about?
+        <select name="topic" required>
+          <option value="Demo for my RWA">Demo for my RWA</option>
+          <option value="Help with sign-in">Help with sign-in</option>
+          <option value="Verification badge">Verification badge</option>
+          <option value="Privacy or data request">Privacy or data request</option>
+          <option value="Other">Other</option>
+        </select>
+      </label>
+      <label>Message
+        <textarea name="message" required></textarea>
+      </label>
+      <div><button class="s-btn" type="submit">Open email to send</button></div>
+    </form>
+  </section>
+</main>
+
+<footer class="s-foot">
+  <div class="s-wrap">
+    <nav aria-label="Footer">
+      <a href="/">Home</a><a href="/privacy.html">Privacy policy</a><a href="/sitemap.html">Sitemap</a><a href="/contact.html">Contact</a>
+    </nav>
+    <p style="margin:10px 0 0">RWA Sewa · RWA management software · Delhi</p>
+  </div>
+</footer>
+
+<script>
+  document.getElementById("contact-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = new FormData(this);
+    var subject = "RWA Sewa enquiry: " + f.get("topic");
+    var body = "Name: " + f.get("name") + "\nContact: " + f.get("contact") +
+      "\nSociety: " + (f.get("society") || "-") + "\n\n" + f.get("message");
+    window.location.href = "mailto:help@rwasewa.in?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+  });
+</script>
+</body>
+</html>

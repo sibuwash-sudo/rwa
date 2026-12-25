@@ -71,6 +71,7 @@ export default function Landing() {
             <a href="#who">Who it's for</a>
             <a href="#how">How it works</a>
             <a href="#faq">FAQ</a>
+            <a href="/contact.html">Contact</a>
           </nav>
           <a className="btn ghost" href="/login">Sign in</a>
           <a className="btn" href="/signup">Sign up</a>
@@ -232,6 +233,9 @@ export default function Landing() {
             <a href="/signup">Sign up</a>
             <a href="#features">Features</a>
             <a href="#faq">FAQ</a>
+            <a href="/contact.html">Contact</a>
+            <a href="/privacy.html">Privacy policy</a>
+            <a href="/sitemap.html">Sitemap</a>
           </nav>
         </div>
       </footer>

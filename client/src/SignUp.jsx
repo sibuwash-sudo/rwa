@@ -1,19 +1,13 @@
 import { VerifyBadge } from "./VerifyBadge.jsx";
+import { SiteHeader, NavRow } from "./SiteNav.jsx";
 
 // Public sign-up page. Anyone can join with Google and their basic details; no role question.
 // The RWA office can verify members. Verified members show a ✓ badge.
 export default function SignUp() {
   return (
     <div className="lp login-page">
-      <header className="lp-top">
-        <div className="lp-wrap lp-top-in">
-          <a className="logo" href="/" aria-label="RWA Sewa home">
-            <span className="logo-mark" aria-hidden="true">🏠</span>
-            <span>RWA Sewa<small>Apki society, hamari seva</small></span>
-          </a>
-          <a className="btn ghost" href="/login">Sign in</a>
-        </div>
-      </header>
+      <SiteHeader actions={<a className="btn ghost" href="/login">Sign in</a>} />
+      <NavRow items={[{ label: "Home", href: "/" }, { label: "Sign up" }]} />
 
       <main className="lp-wrap login-wrap">
         <section className="login-card" aria-labelledby="signup-h">
