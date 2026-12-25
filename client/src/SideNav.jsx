@@ -22,9 +22,7 @@ const GROUPS = [
   { heading: "Members", items: [
     { label: "Approvals", tab: "Approvals", badge: "approvals" },
     { label: "Users & Roles", tab: "Users & Roles" },
-    { label: "Add new", tab: "Users & Roles", anchor: "add-user" },
-    { label: "Modify", tab: "Users & Roles", anchor: "people" },
-    { label: "Remove", tab: "Users & Roles", anchor: "people", hint: "Disables the login. It can be re-enabled." },
+    { label: "Add new", tab: "Add user" },
   ] },
   { heading: "Work", items: [
     { label: "Complaints", tab: "Complaints", badge: "complaints" },

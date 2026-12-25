@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
-import UsersRoles from "./UsersRoles.jsx";
+import UsersRoles, { AddUser } from "./UsersRoles.jsx";
 import SocietiesDashboard from "./SocietiesDashboard.jsx";
 import TopOfficialDashboard from "./TopOfficialDashboard.jsx";
 import SideNav from "./SideNav.jsx";
@@ -68,7 +68,7 @@ import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
 
-const TABS = ["Overview", "Home", "Approvals", "Society requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
+const TABS = ["Overview", "Home", "Approvals", "Society requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
 const TAB_ACCESS = {
   "Overview": ({ can }) => can("dashboard.overview"),
@@ -81,6 +81,7 @@ const TAB_ACCESS = {
   "Approvals": ({ can }) => can("users.manage"),
   "Society requests": ({ can }) => can("society.request"),
   "Users & Roles": ({ can }) => can("users.manage"),
+  "Add user": ({ can }) => can("users.manage"),
   "Societies": ({ can }) => can("societies.manage"),
 };
 const VACANT_STATUSES = [
@@ -661,6 +662,7 @@ export default function App({ me, onLogout }) {
         {tab === "Approvals" && can("users.manage") && <Approvals me={user} onError={setError} />}
         {tab === "Society requests" && can("society.request") && <SocietyRequests me={user} onError={setError} />}
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
+        {tab === "Add user" && admin && <AddUser onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
         {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
 
