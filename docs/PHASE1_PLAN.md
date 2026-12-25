@@ -13,7 +13,12 @@ Source: `idea.pdf`, Phase 1, "Benefits of RWA". This plan covers the 14 items. N
 
 ## Items and build order
 
-### Step 2: Dues core (items 1–4)
+### Step 2: Dues core (items 1–4) — step 1 built
+
+Built: payment records (mode, reference, partial payments), receipts issued on full payment, and an in-app reminder log that residents see for their flat. Email and SMS are not built yet. Fee schedules are not built yet, so amounts are still typed per due.
+
+Visibility decision: owners see dues. Tenants still do not, as the existing code and tests require. This replaces the earlier assumption that tenants would see their flat's dues.
+
 1. **Record dues.** Fee schedule per flat type, monthly dues generated per flat, and a ledger of charges.
 2. **Get payment.** Payment record: flat, amount, mode (cash, UPI, bank, online later), reference, date, recorded by.
 3. **Issue receipt.** Receipt number, generated when a payment is recorded. Printable page, no PDF library yet.

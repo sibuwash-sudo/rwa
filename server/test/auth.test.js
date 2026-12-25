@@ -369,3 +369,43 @@ test("Google sign-in is off until the client id and secret are set (login page s
     assert.equal((await client().req("POST", "/api/auth/login", { username: "owner", password: USERS.owner[1] })).status, 200);
   } finally { process.env.GOOGLE_CLIENT_ID = saved; }
 });
+
+test("dues payments: mode and amount are checked, partial then full payment issues a receipt, owner sees only own flat", async () => {
+  const committee = await login(...USERS.committee);
+  const owner = await login(...USERS.owner);
+  const dues = await committee.req("GET", "/api/dues");
+  const due = (await committee.req("POST", "/api/dues", { flat: "PAY-1", resident: "Test Payer", amount: 1000, month: "Test 2026", dueDate: "2026-12-31" })).data;
+  assert.equal(due.status, "Pending");
+  const url = `/api/dues/${due.id}/payments`;
+  assert.equal((await committee.req("POST", url, { amount: 0, mode: "cash" })).status, 400, "zero amount refused");
+  assert.equal((await committee.req("POST", url, { amount: 100, mode: "cheque" })).status, 400, "unknown mode refused");
+  assert.equal((await committee.req("POST", url, { amount: 2000, mode: "cash" })).status, 400, "more than balance refused");
+  const p1 = await committee.req("POST", url, { amount: 400, mode: "upi", reference: "UPI-1" });
+  assert.equal(p1.status, 201);
+  assert.equal(p1.data.due.status, "Partly paid");
+  assert.equal(p1.data.due.receiptNo ?? null, null, "no receipt until fully paid");
+  const p2 = await committee.req("POST", url, { amount: 600, mode: "cash" });
+  assert.equal(p2.data.due.status, "Paid");
+  assert.match(p2.data.due.receiptNo, /^RS-2026-\d+$/);
+  assert.equal((await committee.req("POST", url, { amount: 1, mode: "cash" })).status, 409, "fully paid refused");
+  const list = await committee.req("GET", url);
+  assert.equal(list.data.length, 2);
+  assert.equal((await owner.req("GET", url)).status, 404, "owner of another flat cannot see this payment list");
+  assert.ok(Array.isArray(dues.data));
+});
+
+test("reminders: committee sends in-app reminders for unpaid dues once a day; owners see their own flat only", async () => {
+  const committee = await login(...USERS.committee);
+  const owner = await login(...USERS.owner);
+  const open = (await committee.req("POST", "/api/dues", { flat: "REM-1", resident: "Reminder Test", amount: 500, month: "Test 2026", dueDate: "2026-12-31" })).data;
+  const first = await committee.req("POST", "/api/dues/reminders", {});
+  assert.equal(first.status, 200);
+  assert.ok(first.data.sent >= 1);
+  const again = await committee.req("POST", "/api/dues/reminders", {});
+  assert.equal(again.data.sent, 0, "no second reminder for the same due on the same day");
+  const mine = await committee.req("GET", "/api/reminders");
+  assert.ok(mine.data.some(r => r.dueId === open.id && r.channel === "in-app"));
+  const ownerView = await owner.req("GET", "/api/reminders");
+  assert.ok(mine.data.some(r => r.flat !== "A-103"), "committee sees other flats too");
+  assert.ok(ownerView.data.every(r => r.flat === "A-103"), "owner sees only their flat");
+});

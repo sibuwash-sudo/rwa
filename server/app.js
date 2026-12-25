@@ -106,7 +106,7 @@ app.get("/api/stats", wrap(async (req, res) => {
     totalFlats: (db.flats || []).length,
     vacantFlats: (db.flats || []).filter(f => f.occupantType === "Vacant").length,
     pendingDues: (db.dues || []).filter(d => d.status !== "Paid").length,
-    pendingDuesAmount: (db.dues || []).filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0),
+    pendingDuesAmount: (db.dues || []).filter(d => d.status !== "Paid").reduce((s, d) => s + dueRemaining(db, d), 0),
     prepaidMeters: (db.meters || []).filter(m => m.type === "Prepaid").length,
     lowBalanceMeters: (db.meters || []).filter(m => m.type === "Prepaid" && Number(m.balance) < 300).length,
     dutyCheckins: (db.dutyCheckins || []).length,
@@ -469,6 +469,73 @@ app.patch("/api/dues/:id", need("dues.manage"), wrap(async (req, res) => {
     item.paidAt = new Date().toISOString();
   }
   await saveDB(db); res.json(item);
+}));
+
+// ---------- dues: payment records, partial payments, reminder log (Phase 1, items 2–4) ----------
+const PAYMENT_MODES = ["cash", "upi", "bank", "online"];
+const duePaid = (db, dueId) => (db.payments || []).filter(p => p.dueId === dueId).reduce((s, p) => s + Number(p.amount || 0), 0);
+const dueRemaining = (db, d) => Math.max(0, Number(d.amount || 0) - duePaid(db, d.id));
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+app.get("/api/dues/:id/payments", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const due = (db.dues || []).find(x => x.id === req.params.id);
+  if (!due) return res.status(404).json({ error: "not found" });
+  if (!isAdmin(req.user) && !ownFlat(req.user, due)) return res.status(404).json({ error: "not found" });
+  res.json((db.payments || []).filter(p => p.dueId === due.id));
+}));
+
+// Records a payment against one due. Partial payments are allowed; the due is marked Paid and gets a receipt number when fully paid.
+app.post("/api/dues/:id/payments", need("dues.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const due = (db.dues || []).find(x => x.id === req.params.id);
+  if (!due) return res.status(404).json({ error: "not found" });
+  const amount = Number(req.body?.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: "amount must be a number above 0" });
+  if (!PAYMENT_MODES.includes(req.body?.mode)) return res.status(400).json({ error: "mode must be one of: " + PAYMENT_MODES.join(", ") });
+  const remaining = dueRemaining(db, due);
+  if (remaining <= 0) return res.status(409).json({ error: "this due is already fully paid" });
+  if (amount > remaining) return res.status(400).json({ error: `amount is more than the balance of ${remaining}` });
+  const paidOn = req.body?.paidOn ? String(req.body.paidOn).slice(0, 10) : todayIso();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) return res.status(400).json({ error: "paidOn must be a date (YYYY-MM-DD)" });
+  db.payments ||= [];
+  const payment = {
+    id: uid("pay"), dueId: due.id, flat: due.flat, amount, mode: req.body.mode,
+    reference: String(req.body.reference || "").slice(0, 80), paidOn,
+    recordedBy: req.user.username, createdAt: new Date().toISOString(),
+  };
+  db.payments.push(payment);
+  if (amount >= remaining) {
+    due.status = "Paid";
+    due.paidAt = new Date(paidOn).toISOString();
+    if (!due.receiptNo) due.receiptNo = "RS-2026-" + String(1044 + db.dues.filter(d => d.receiptNo).length);
+  } else {
+    due.status = "Partly paid";
+  }
+  await saveDB(db); res.status(201).json({ payment, due });
+}));
+
+// Sends in-app reminders for every unpaid due. Only one reminder per due per day.
+app.post("/api/dues/reminders", need("dues.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  db.reminders ||= [];
+  const today = todayIso();
+  let sent = 0;
+  for (const d of (db.dues || [])) {
+    if (d.status === "Paid" || dueRemaining(db, d) <= 0) continue;
+    if (db.reminders.some(r => r.dueId === d.id && r.sentOn === today)) continue;
+    db.reminders.push({ id: uid("rem"), dueId: d.id, flat: d.flat, month: d.month, amount: dueRemaining(db, d),
+      channel: "in-app", sentOn: today, sentBy: req.user.username, createdAt: new Date().toISOString() });
+    sent++;
+  }
+  if (sent) await saveDB(db);
+  res.json({ sent });
+}));
+
+// Residents see reminders for their own flat. Committee sees all.
+app.get("/api/reminders", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
+  const all = (await loadDB()).reminders || [];
+  res.json(isAdmin(req.user) ? all : all.filter(r => ownFlat(req.user, r)));
 }));
 
 // ---------- suggestion box ----------

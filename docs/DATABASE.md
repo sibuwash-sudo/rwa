@@ -88,9 +88,23 @@ visitors    (id, society_id, name, purpose, host_flat, status, in_at, created_at
 
 Route shapes and the frontend would stay unchanged; only `server/db.js` changes.
 
-## Phase 1 tables (planned, not yet created)
+## Phase 1 tables
 
-Phase 1 adds the tables listed in `docs/PHASE1_PLAN.md`: fee schedules, charges, payments, receipts, reminders, ownerships, tenancies, flat status, parking passes, vendor assignments, roster shifts and good-work updates. Each has `society_id`. Nothing in `server/db.js` has changed for these yet.
+Phase 1 adds the tables listed in `docs/PHASE1_PLAN.md`. Each has `society_id` once moved to Postgres.
+
+Step 1 (dues core) is built in the JSON document store. Two new collections sit next to `dues`:
+
+- `payments`: `{ id, dueId, flat, amount, mode [cash|upi|bank|online], reference, paidOn, recordedBy, createdAt }`. Several payments can belong to one due (partial payments). A due is `Paid` once the payments add up to its amount; until then it is `Partly paid`.
+- `reminders`: `{ id, dueId, flat, month, amount, channel [in-app], sentOn, sentBy, createdAt }`. At most one reminder per due per day.
+
+Target SQL for these, when the move to one table per collection happens:
+
+```sql
+payments  (id, society_id, due_id, flat, amount, mode, reference, paid_on, recorded_by, created_at)
+reminders (id, society_id, due_id, flat, month, amount, channel, sent_on, sent_by, created_at)
+```
+
+The Phase 1 steps 2–4 tables (fee schedules, receipts as their own table, ownerships, tenancies, flat status, parking passes, vendor assignments, roster shifts, good-work updates) are still planned.
 
 ## Local testing
 
