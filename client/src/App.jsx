@@ -226,7 +226,11 @@ export default function App({ me, onLogout }) {
                   <span className="avatar big" aria-hidden="true">{(user.name || "?").trim().charAt(0).toUpperCase()}</span>
                   <div>
                     <div className="account-name">{user.name} <VerifyBadge compact verified={user.verified} /></div>
-                    <div className="account-role">{user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}</div>
+                    <div className="account-role">
+                      {user.role === "visitor"
+                        ? "Waiting for committee approval"
+                        : `${user.roleLabel}${user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}`}
+                    </div>
                   </div>
                 </div>
                 {user.realRole === "super_admin" && (

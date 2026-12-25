@@ -344,3 +344,10 @@ body { background: var(--apple-bg); color: var(--apple-ink); font-family: var(--
 .app-footer nav { display: flex; gap: 18px; }
 .app-footer a { color: var(--apple-muted); text-decoration: none; }
 .app-footer a:hover { color: var(--apple-ink); text-decoration: underline; }
+
+/* Account menu: text wraps inside the box instead of running past the edge */
+.account-menu { width: 320px; max-width: calc(100vw - 24px); }
+.account-menu-head > div { min-width: 0; flex: 1; }
+.account-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+.account-role { font-size: 13px; color: var(--muted); line-height: 1.4; margin-top: 2px; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .account-menu { width: calc(100vw - 24px); } }
