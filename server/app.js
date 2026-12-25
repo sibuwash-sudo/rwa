@@ -390,6 +390,42 @@ app.patch("/api/societies/:id", need("societies.manage"), wrap(async (req, res) 
   res.json(publicSociety(item));
 }));
 
+// ---------- approvals: new registered members wait here until the committee approves them ----------
+// A registered member signs up with role "visitor" and verified false. Approving sets their real role,
+// flat and verified badge. Rejecting disables the login (it can be re-enabled on Users & Roles).
+const isPending = (u) => u.role === "visitor" && u.verified !== true && u.active !== false;
+app.get("/api/approvals", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const pending = (db.users || []).filter(isPending)
+    .sort((a, b) => String(a.requestedAt || "").localeCompare(String(b.requestedAt || "")))
+    .map(u => ({ id: u.id, name: u.name, email: u.email || "", phone: maskPhone(u.phone), flat: u.flat && u.flat !== "-" ? u.flat : "", requestedAt: u.requestedAt || null }));
+  res.json({ pending, count: pending.length });
+}));
+app.post("/api/approvals/:id/approve", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.users || []).find(u => u.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (!isPending(item)) return res.status(409).json({ error: "This person is not waiting for approval." });
+  const role = String(req.body?.role || "");
+  if (!role || role === "visitor") return res.status(400).json({ error: "Choose the role to give this member." });
+  if (!A.LIVE_ROLE_IDS.includes(role)) return res.status(400).json({ error: "Choose a valid role." });
+  if (role === "super_admin" && req.user.role !== "super_admin") return res.status(403).json({ error: "Only a super admin can make a super admin." });
+  const flat = String(req.body?.flat || "").trim().toUpperCase().slice(0, 20);
+  if (["owner", "tenant"].includes(role) && !flat) return res.status(400).json({ error: "Owners and tenants need a flat." });
+  Object.assign(item, { role, flat: flat || item.flat || "-", verified: true, active: true, approvedBy: req.user.username, approvedAt: new Date().toISOString() });
+  await saveDB(db);
+  res.json({ user: A.publicUser(item) });
+}));
+app.post("/api/approvals/:id/reject", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.users || []).find(u => u.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (!isPending(item)) return res.status(409).json({ error: "This person is not waiting for approval." });
+  Object.assign(item, { active: false, rejectedBy: req.user.username, rejectedAt: new Date().toISOString() });
+  await saveDB(db);
+  res.json({ ok: true });
+}));
+
 // ---------- secretary permissions (super admin only) ----------
 // The super admin ticks which permissions the Secretary role has. Stored in the database.
 app.get("/api/roles/secretary", need("roles.manage"), wrap(async (req, res) => {
