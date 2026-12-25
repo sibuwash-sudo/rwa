@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "./api.js";
+
+// Committee approvals: people who signed up with Google wait here until a committee member
+// gives them a role (and flat), which also marks them verified. The server enforces users.manage.
+const REFRESH_MS = 15000;
+const ROLE_OPTIONS = [
+  { id: "owner", label: "Flat owner" },
+  { id: "tenant", label: "Tenant" },
+  { id: "service_provider", label: "Service provider" },
+  { id: "gig_worker", label: "Guard / gig worker" },
+  { id: "rwa_admin", label: "RWA committee & office" },
+  { id: "secretary", label: "Secretary (permissions set by super admin)" },
+];
+const fmt = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
+
+function PendingCard({ person, isSuper, onDone, onError }) {
+  const [role, setRole] = useState("");
+  const [flat, setFlat] = useState(person.flat || "");
+  const [busy, setBusy] = useState(false);
+  const needsFlat = role === "owner" || role === "tenant";
+  const options = isSuper ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }] : ROLE_OPTIONS;
+
+  const approve = async () => {
+    setBusy(true);
+    try { await api.approveUser(person.id, { role, flat: needsFlat ? flat : "" }); onDone(`${person.name} is approved.`); }
+    catch (e) { onError(e.message); } finally { setBusy(false); }
+  };
+  const reject = async () => {
+    if (!window.confirm(`Reject ${person.name}? Their login will be disabled. You can re-enable it later on Users & Roles.`)) return;
+    setBusy(true);
+    try { await api.rejectUser(person.id); onDone(`${person.name} is rejected.`); }
+    catch (e) { onError(e.message); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="item">
+      <div className="item-head">
+        <h3>{person.name} <span className="pill med">Waiting</span></h3>
+        <span className="meta">Requested {fmt(person.requestedAt)}</span>
+      </div>
+      <div className="meta">{[person.email, person.phone && `Mobile ${person.phone}`, person.flat && `Flat ${person.flat} (as entered)`].filter(Boolean).join(" · ") || "No details given"}</div>
+      <div className="actions" style={{ marginTop: 10 }}>
+        <select value={role} onChange={e => setRole(e.target.value)} aria-label="Role to give">
+          <option value="">Choose a role…</option>
+          {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+        </select>
+        {needsFlat && <input placeholder="Flat (e.g. A-103) *" value={flat} onChange={e => setFlat(e.target.value)} />}
+        <button className="btn small" disabled={busy || !role || (needsFlat && !flat.trim())} onClick={approve}>Approve ✓</button>
+        <button className="btn small secondary" disabled={busy} onClick={reject}>Reject</button>
+      </div>
+    </div>
+  );
+}
+
+export default function Approvals({ me, onError }) {
+  const [list, setList] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [updatedAt, setUpdatedAt] = useState(null);
+  const failing = useRef(false);
+  const isSuper = me?.role === "super_admin";
+
+  const load = () => api.approvals()
+    .then(d => { failing.current = false; setList(d.pending); setUpdatedAt(new Date()); })
+    .catch(e => { if (!failing.current) onError(e.message); failing.current = true; });
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    window.addEventListener("focus", load);
+    return () => { clearInterval(timer); window.removeEventListener("focus", load); };
+  }, []);
+
+  const done = (text) => { setMsg(text); load(); };
+
+  return (
+    <div className="card">
+      <div className="item-head">
+        <h2>Approvals</h2>
+        <span className={list?.length ? "pill med" : "pill done"}>{list ? `${list.length} waiting` : "…"}</span>
+      </div>
+      <p className="sub">New people who sign up with Google wait here. Check who they are, give them a role (and flat for owners and tenants), and approve. Approving also marks them verified. Updated {updatedAt ? updatedAt.toLocaleTimeString("en-IN") : "—"}, refreshes every 15 seconds.</p>
+      {msg && <p className="sub" style={{ color: "var(--teal-dark)" }}>{msg}</p>}
+      {list === null && <div className="empty">Loading…</div>}
+      {list && list.map(p => <PendingCard key={p.id} person={p} isSuper={isSuper} onDone={done} onError={onError} />)}
+      {list && list.length === 0 && <div className="empty">Nobody is waiting for approval.</div>}
+    </div>
+  );
+}

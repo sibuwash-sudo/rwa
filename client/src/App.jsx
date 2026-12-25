@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles from "./UsersRoles.jsx";
 import SocietiesDashboard from "./SocietiesDashboard.jsx";
 import TopOfficialDashboard from "./TopOfficialDashboard.jsx";
+import Approvals from "./Approvals.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
 // Shown for features that are not part of Phase 1 yet.
@@ -65,7 +66,7 @@ import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
 
-const TABS = ["Top dashboard", "Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
+const TABS = ["Top dashboard", "Dashboard", "Approvals", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
 const TAB_ACCESS = {
   "Top dashboard": ({ can }) => can("dashboard.overview"),
@@ -75,6 +76,7 @@ const TAB_ACCESS = {
   "Services": ({ can }) => can("services.read"),
   "Gate / Visitors": ({ canAny }) => canAny("visitors.read.all", "visitors.read.own", "visitors.create", "duty.read.all", "duty.read.own"),
   "Flats & Dues": ({ canAny }) => canAny("flats.read.all", "flats.read.own", "dues.read.all", "dues.read.own", "suggestions.read", "meters.read.all", "meters.read.own"),
+  "Approvals": ({ can }) => can("users.manage"),
   "Users & Roles": ({ can }) => can("users.manage"),
   "Societies": ({ can }) => can("societies.manage"),
 };
@@ -651,6 +653,7 @@ export default function App({ me, onLogout }) {
           </>
         )}
 
+        {tab === "Approvals" && can("users.manage") && <Approvals me={user} onError={setError} />}
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
         {tab === "Top dashboard" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
