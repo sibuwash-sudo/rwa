@@ -9,7 +9,7 @@ const TYPES = ["Group housing / apartments", "Builder floors", "DDA flats", "Vil
 const AMENITIES = ["Lift", "Power backup", "Parking", "Visitor parking", "Security guards", "CCTV", "Gym", "Swimming pool", "Park / garden", "Clubhouse", "Community hall", "Kids play area", "Water tanker / borewell", "Rainwater harvesting", "Solar", "EV charging"];
 const EMPTY = {
   name: "", type: "", area: "", city: "Delhi", towers: "", flats: "", yearBuilt: "",
-  registrationNo: "", rwaRegistrationNo: "",
+  registrationNo: "", rwaRegistrationNo: "", gstNo: "",
   addressLine: "", locality: "", state: "Delhi", pincode: "", landmark: "", nearestMetro: "", latitude: "", longitude: "",
   maintenanceMonthly: "", officePhone: "", officeEmail: "", website: "", notes: "",
 };
@@ -100,7 +100,7 @@ export default function SocietiesDashboard({ onError }) {
             </div>
             <div className="meta">
               {s.registrationNo ? `Registration ${s.registrationNo}` : "Registration not recorded"}
-              {s.rwaRegistrationNo ? ` · RWA registration ${s.rwaRegistrationNo}` : ""}
+              {s.rwaRegistrationNo ? ` · RWA registration ${s.rwaRegistrationNo}` : ""}{s.gstNo ? ` · GSTIN ${s.gstNo}` : ""}
             </div>
             <div className="meta">
               {[s.officePhone && `Office ${s.officePhone}`, s.officeEmail, s.website].filter(Boolean).join(" · ") || "No office contact recorded"}
@@ -138,6 +138,7 @@ export default function SocietiesDashboard({ onError }) {
           <div className="row">
             <Field label="Society registration no."><input value={form.registrationNo} onChange={e => set("registrationNo", e.target.value)} /></Field>
             <Field label="RWA registration no."><input value={form.rwaRegistrationNo} onChange={e => set("rwaRegistrationNo", e.target.value)} /></Field>
+            <Field label="GST number (GSTIN)"><input maxLength={15} value={form.gstNo} onChange={e => set("gstNo", e.target.value.toUpperCase())} placeholder="e.g. 07AAAAA0000A1Z5" /></Field>
           </div>
 
           <h3>Address and location</h3>

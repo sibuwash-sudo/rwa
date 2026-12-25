@@ -386,6 +386,9 @@ const societyFields = (req) => {
   if (yearBuilt !== null && (!Number.isInteger(yearBuilt) || yearBuilt < 1900 || yearBuilt > new Date().getFullYear() + 1)) return { error: "Year built must be a valid year" };
   const pincode = trimTo(b.pincode, 6);
   if (pincode && !/^\d{6}$/.test(pincode)) return { error: "Pincode must be 6 digits" };
+  // GSTIN: 15 characters, e.g. 07AAAAA0000A1Z5. Blank is allowed (not every society has one).
+  const gstNo = trimTo(b.gstNo, 15).toUpperCase();
+  if (gstNo && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNo)) return { error: "GST number must be a valid 15-character GSTIN" };
   const latitude = numOrNull(b.latitude), longitude = numOrNull(b.longitude);
   if ((latitude === null) !== (longitude === null)) return { error: "Enter both latitude and longitude, or neither" };
   if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) return { error: "Latitude must be between -90 and 90" };
@@ -401,7 +404,7 @@ const societyFields = (req) => {
   const amenities = (Array.isArray(b.amenities) ? b.amenities : []).map(a => trimTo(a, 40)).filter(a => SOCIETY_AMENITIES.includes(a));
   return { fields: {
     name, area, city, towers, flats,
-    type, yearBuilt, registrationNo: trimTo(b.registrationNo, 60), rwaRegistrationNo: trimTo(b.rwaRegistrationNo, 60),
+    type, yearBuilt, registrationNo: trimTo(b.registrationNo, 60), rwaRegistrationNo: trimTo(b.rwaRegistrationNo, 60), gstNo,
     addressLine: trimTo(b.addressLine, 200), locality: trimTo(b.locality, 100), state: trimTo(b.state || "Delhi", 60), pincode,
     landmark: trimTo(b.landmark, 160), nearestMetro: trimTo(b.nearestMetro, 120), latitude, longitude,
     amenities: [...new Set(amenities)], maintenanceMonthly: maintenance,
@@ -487,7 +490,7 @@ app.post("/api/approvals/:id/reject", need("users.manage"), wrap(async (req, res
 // elected representative with a tenure, or ending an old one). Nothing changes until the super admin approves.
 // Ending a tenure removes that person's committee access, unless they hold another current office-bearer post.
 const COMMITTEE_TITLES = ["Chairman", "President", "Secretary", "Treasurer"];
-const DETAIL_KEYS = ["name", "type", "area", "city", "towers", "flats", "yearBuilt", "registrationNo", "rwaRegistrationNo", "addressLine", "locality", "state", "pincode", "landmark", "nearestMetro", "latitude", "longitude", "amenities", "maintenanceMonthly", "officePhone", "officeEmail", "website", "notes"];
+const DETAIL_KEYS = ["name", "type", "area", "city", "towers", "flats", "yearBuilt", "registrationNo", "rwaRegistrationNo", "gstNo", "addressLine", "locality", "state", "pincode", "landmark", "nearestMetro", "latitude", "longitude", "amenities", "maintenanceMonthly", "officePhone", "officeEmail", "website", "notes"];
 const officeBearersView = (rec) => (rec.chairpersons || []).map(c => ({ id: c.id, title: c.title, name: c.name, phone: maskPhone(c.phone), email: c.email || "", tenureStart: c.tenureStart || "", tenureEnd: c.tenureEnd || "", userId: c.userId || "", current: tenureCurrent(c) }));
 function requestView(r) { return { ...r }; }
 

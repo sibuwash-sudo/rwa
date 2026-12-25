@@ -8,7 +8,7 @@ const KIND = { details: "Society details", add_office_bearer: "New office-bearer
 const STATUS = { pending: ["Pending", "pill open"], approved: ["Approved", "pill done"], rejected: ["Rejected", "pill high"] };
 const DETAIL_FIELDS = [
   ["name", "Society name"], ["type", "Type"], ["area", "Area"], ["city", "City"], ["towers", "Towers"], ["flats", "Flats"],
-  ["yearBuilt", "Year built"], ["registrationNo", "Society registration no."], ["rwaRegistrationNo", "RWA registration no."],
+  ["yearBuilt", "Year built"], ["registrationNo", "Society registration no."], ["rwaRegistrationNo", "RWA registration no."], ["gstNo", "GST number (GSTIN)"],
   ["addressLine", "Address line"], ["locality", "Locality"], ["state", "State"], ["pincode", "Pincode"], ["landmark", "Landmark"],
   ["nearestMetro", "Nearest metro"], ["latitude", "Latitude"], ["longitude", "Longitude"], ["maintenanceMonthly", "Maintenance per month (₹)"],
   ["officePhone", "Office phone"], ["officeEmail", "Office email"], ["website", "Website"], ["notes", "Notes"],
