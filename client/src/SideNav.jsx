@@ -40,6 +40,7 @@ const GROUPS = [
 ];
 
 import { useState } from "react";
+import { COMPLAINTS_ENABLED } from "./features.js";
 
 export default function SideNav({ tabs, tab, target, go, can, badges = {}, actions = {} }) {
   // Each heading opens and closes like a tree branch. Groups start open; a group can be closed.
@@ -47,6 +48,7 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
   const toggle = (h) => setClosed(c => ({ ...c, [h]: !c[h] }));
   const visible = (item) => {
     if (item.tab && !tabs.includes(item.tab)) return false;
+    if (item.tab === "Complaints" && !COMPLAINTS_ENABLED) return false;
     return !item.needs || can(item.needs);
   };
   // Highlight: a section item is active only while its tab is open and it was the last one picked.
