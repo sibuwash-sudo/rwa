@@ -647,10 +647,14 @@ export default function App({ me, onLogout }) {
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
         {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
 
-        <p className="footer">
-          <b>RWA Sewa</b> v0.4 — Sign-in with five role levels (committee, owner, tenant, service provider, guard) · GPS Camera (duty check-in + geo-tagged complaint photos) · Masked contacts (only last 2 digits visible) · Prepaid electricity meters (Delhi pilot)<br />
-          Next: flat manager &amp; property dealer roles · complaint assignment + escalate/upvote · UPI dues payment &amp; reminders
-        </p>
+        <footer className="app-footer">
+          <span>© {new Date().getFullYear()} RWA Sewa</span>
+          <nav aria-label="Footer">
+            <a href="/privacy.html">Privacy</a>
+            <a href="/contact.html">Contact</a>
+            <a href="/sitemap.html">Sitemap</a>
+          </nav>
+        </footer>
       </main>
     </>
   );
