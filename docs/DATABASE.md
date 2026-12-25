@@ -88,6 +88,10 @@ visitors    (id, society_id, name, purpose, host_flat, status, in_at, created_at
 
 Route shapes and the frontend would stay unchanged; only `server/db.js` changes.
 
+## Phase 1 tables (planned, not yet created)
+
+Phase 1 adds the tables listed in `docs/PHASE1_PLAN.md`: fee schedules, charges, payments, receipts, reminders, ownerships, tenancies, flat status, parking passes, vendor assignments, roster shifts and good-work updates. Each has `society_id`. Nothing in `server/db.js` has changed for these yet.
+
 ## Local testing
 
 ```bash
