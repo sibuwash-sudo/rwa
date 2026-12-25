@@ -149,6 +149,11 @@ function ensureUsers(db) {
       if (seeded && seeded.ownerId && !svc.ownerId) svc.ownerId = seeded.ownerId;
     }
   }
+  // The society list. The existing single society becomes the first entry (id kept), with no chairpersons yet.
+  if (!Array.isArray(db.societies)) {
+    db.societies = [{ ...(db.society || {}), id: (db.society && db.society.id) || "soc-1", chairpersons: [] }];
+    changed = true;
+  }
   // One-time bootstrap: the top official (super admin) account. Created or upgraded once, then never again,
   // so a super admin who is later demoted by another super admin is not promoted back on reload.
   if (!db.superAdminSeeded) {

@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles from "./UsersRoles.jsx";
+import SocietiesDashboard from "./SocietiesDashboard.jsx";
 import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
 
-const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles"];
+const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
 const TAB_ACCESS = {
   "Dashboard": () => true,
@@ -14,6 +15,7 @@ const TAB_ACCESS = {
   "Gate / Visitors": ({ canAny }) => canAny("visitors.read.all", "visitors.read.own", "visitors.create", "duty.read.all", "duty.read.own"),
   "Flats & Dues": ({ canAny }) => canAny("flats.read.all", "flats.read.own", "dues.read.all", "dues.read.own", "suggestions.read", "meters.read.all", "meters.read.own"),
   "Users & Roles": ({ can }) => can("users.manage"),
+  "Societies": ({ can }) => can("societies.manage"),
 };
 const VACANT_STATUSES = [
   "Vacant — Handovered, not occupied",
@@ -547,6 +549,7 @@ export default function App({ me, onLogout }) {
         )}
 
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
+        {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
 
         <p className="footer">
           <b>RWA Sewa</b> v0.4 — Sign-in with five role levels (committee, owner, tenant, service provider, guard) · GPS Camera (duty check-in + geo-tagged complaint photos) · Masked contacts (only last 2 digits visible) · Prepaid electricity meters (Delhi pilot)<br />
