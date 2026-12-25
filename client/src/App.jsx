@@ -209,7 +209,7 @@ export default function App({ me, onLogout }) {
             <div className="logo-mark" aria-hidden="true">🏠</div>
             <div>RWA Sewa<small>Apki society, hamari seva</small></div>
           </a>
-          <span className="society-pill">📍 {stats?.society?.name || "Green Valley Heights"}, {stats?.society?.area || "Delhi"}</span>
+          {stats?.society?.name && <span className="society-pill">📍 {stats.society.name}{stats.society.area ? `, ${stats.society.area}` : ""}</span>}
           <nav className="nav" aria-label="Sections">
             {tabs.map(t => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
