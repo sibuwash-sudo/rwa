@@ -55,14 +55,28 @@ function PendingCard({ person, isSuper, onDone, onError }) {
 
 export default function Approvals({ me, onError }) {
   const [list, setList] = useState(null);
+  const [waitingTotal, setWaitingTotal] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [query, setQuery] = useState("");
   const [msg, setMsg] = useState("");
   const [updatedAt, setUpdatedAt] = useState(null);
   const failing = useRef(false);
+  const queryRef = useRef("");
   const isSuper = me?.role === "super_admin";
 
-  const load = () => api.approvals()
-    .then(d => { failing.current = false; setList(d.pending); setUpdatedAt(new Date()); })
-    .catch(e => { if (!failing.current) onError(e.message); failing.current = true; });
+  // Reads the current search term, so the refresh timer and focus refresh keep the same search.
+  const load = () => {
+    const q = queryRef.current;
+    return Promise.all([api.approvals(q), api.approvalHistory(q)])
+      .then(([a, h]) => {
+        failing.current = false;
+        setList(a.pending); setWaitingTotal(a.count);
+        setHistory(h.history); setHistoryTotal(h.total);
+        setUpdatedAt(new Date());
+      })
+      .catch(e => { if (!failing.current) onError(e.message); failing.current = true; });
+  };
 
   useEffect(() => {
     load();
@@ -71,19 +85,55 @@ export default function Approvals({ me, onError }) {
     return () => { clearInterval(timer); window.removeEventListener("focus", load); };
   }, []);
 
+  // Search: wait a moment after typing, then ask the server.
+  useEffect(() => {
+    const t = setTimeout(() => { queryRef.current = query.trim(); load(); }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
+
   const done = (text) => { setMsg(text); load(); };
+  const searching = query.trim() !== "";
 
   return (
-    <div className="card">
-      <div className="item-head">
-        <h2>Approvals</h2>
-        <span className={list?.length ? "pill med" : "pill done"}>{list ? `${list.length} waiting` : "…"}</span>
+    <>
+      <div className="card">
+        <div className="item-head">
+          <h2>Approvals</h2>
+          <span className={waitingTotal ? "pill med" : "pill done"}>{waitingTotal === null ? "…" : `${waitingTotal} waiting`}</span>
+        </div>
+        <p className="sub">New people who sign up with Google wait here. Check who they are, give them a role (and flat for owners and tenants), and approve. Approving also marks them verified. Updated {updatedAt ? updatedAt.toLocaleTimeString("en-IN") : "—"}, refreshes every 15 seconds.</p>
+        <div className="user-search">
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+            placeholder="Search by name, email, mobile number, flat, role or who approved"
+            aria-label="Search approvals" />
+        </div>
+        {msg && <p className="sub" style={{ color: "var(--teal-dark)" }}>{msg}</p>}
+        {list === null && <div className="empty">Loading…</div>}
+        {list && list.map(p => <PendingCard key={p.id} person={p} isSuper={isSuper} onDone={done} onError={onError} />)}
+        {list && list.length === 0 && <div className="empty">{searching ? `Nobody waiting matches "${query.trim()}".` : "Nobody is waiting for approval."}</div>}
       </div>
-      <p className="sub">New people who sign up with Google wait here. Check who they are, give them a role (and flat for owners and tenants), and approve. Approving also marks them verified. Updated {updatedAt ? updatedAt.toLocaleTimeString("en-IN") : "—"}, refreshes every 15 seconds.</p>
-      {msg && <p className="sub" style={{ color: "var(--teal-dark)" }}>{msg}</p>}
-      {list === null && <div className="empty">Loading…</div>}
-      {list && list.map(p => <PendingCard key={p.id} person={p} isSuper={isSuper} onDone={done} onError={onError} />)}
-      {list && list.length === 0 && <div className="empty">Nobody is waiting for approval.</div>}
-    </div>
+
+      <div className="card">
+        <div className="item-head">
+          <h2>Approval history</h2>
+          <span className="pill">{history ? (searching ? `${historyTotal} matching` : `${historyTotal} decided`) : "…"}</span>
+        </div>
+        <p className="sub">Everyone the committee has approved or rejected, newest first. Use the search above to find someone.</p>
+        {history === null && <div className="empty">Loading…</div>}
+        {history && history.map(h => (
+          <div className="item" key={h.id}>
+            <div className="item-head">
+              <h3>{h.name} <span className="meta">· @{h.username}</span></h3>
+              <span className={h.decision === "approved" ? "pill done" : "pill high"}>{h.decision === "approved" ? "Approved" : "Rejected"}</span>
+            </div>
+            <div className="meta">
+              {[h.roleLabel, h.flat && `Flat ${h.flat}`, h.email, h.phone && `Mobile ${h.phone}`].filter(Boolean).join(" · ")}
+            </div>
+            <div className="meta">{h.decision === "approved" ? "Approved" : "Rejected"} by @{h.by || "—"} on {fmt(h.at)}</div>
+          </div>
+        ))}
+        {history && history.length === 0 && <div className="empty">{searching ? `No decision matches "${query.trim()}".` : "No approvals or rejections yet."}</div>}
+      </div>
+    </>
   );
 }
