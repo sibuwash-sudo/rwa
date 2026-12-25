@@ -628,7 +628,21 @@ app.put("/api/roles/secretary", need("roles.manage"), wrap(async (req, res) => {
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 app.get("/api/users", need("users.manage"), wrap(async (req, res) => {
   const db = await loadDB();
-  res.json((db.users || []).map(u => ({ ...A.publicUser(u), phone: maskPhone(u.phone) })));
+  // Optional ?q= search: name, username, email, flat, role, or the mobile number (matched on the full stored digits).
+  // Results still show the mobile masked.
+  const q = String(req.query.q || "").trim().toLowerCase().slice(0, 100);
+  const qDigits = q.replace(/\D/g, "");
+  const out = [];
+  for (const u of db.users || []) {
+    const view = { ...A.publicUser(u), phone: maskPhone(u.phone) };
+    if (q) {
+      const text = [u.name, u.username, u.email, u.flat, view.roleLabel].join(" ").toLowerCase();
+      const phoneDigits = String(u.phone || "").replace(/\D/g, "");
+      if (!text.includes(q) && !(qDigits && phoneDigits.includes(qDigits))) continue;
+    }
+    out.push(view);
+  }
+  res.json(out);
 }));
 app.post("/api/users", need("users.manage"), wrap(async (req, res) => {
   const { name, role, flat, password } = req.body || {};

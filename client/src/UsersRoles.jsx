@@ -60,19 +60,29 @@ export function AddUser({ onChanged, onError, me }) {
 // "Users & Roles" screen: the list of people with their role, verification and login status. No add form here.
 export default function UsersRoles({ users, onChanged, onError, me }) {
   const [msg, setMsg] = useState("");
-  const [roles, setRoles] = useState([]);
-  const people = users;
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState(null);   // server search results; null when no search is active
+  const [version, setVersion] = useState(0);  // bumps after a change so an active search refreshes
+  const people = found ?? users;
   const isSuper = me?.role === "super_admin";
   // Super admin sees the top-official choices. Others see only the committee roles.
   const options = isSuper
     ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }]
     : ROLE_OPTIONS;
 
-  useEffect(() => { api.auth.roles().then(d => setRoles(d.roles)).catch(() => {}); }, []);
+  // Search runs on the server, so mobile numbers match on the full number even though the list shows them masked.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) { setFound(null); return undefined; }
+    const timer = setTimeout(() => {
+      api.users(q).then(setFound).catch(e => onError(e.message));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query, version]);
 
   const run = async (fn, ok) => {
     setMsg("");
-    try { await fn(); setMsg(ok); await onChanged(); }
+    try { await fn(); setMsg(ok); setVersion(v => v + 1); await onChanged(); }
     catch (e) { onError(e.message); }
   };
 
@@ -83,6 +93,13 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
         <h2>Users &amp; roles</h2>
         <p className="sub">Everyone with a login is listed here. Verify a member after you check who they are, and the ✓ Verified badge shows on their account. Owners and tenants are tied to a flat. At least one active committee member must remain. To create a new login, use Add user.</p>
         {msg && <p className="sub" style={{ marginTop: 10 }}>{msg}</p>}
+
+        <div className="user-search">
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+            placeholder="Search by name, username, email, mobile number, flat or role"
+            aria-label="Search users" />
+          <span className="meta">{query.trim() ? `${people.length} found` : `${users.length} users`}</span>
+        </div>
 
         {people.map(u => (
           <div className="item" key={u.id}>
@@ -108,25 +125,9 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
             )}
           </div>
         ))}
-        {people.length === 0 && <div className="empty">No users yet.</div>}
+        {people.length === 0 && <div className="empty">{query.trim() ? `No user matches "${query.trim()}".` : "No users yet."}</div>}
       </div>
 
-      <div className="card" id="role-matrix">
-        <h2>Role matrix</h2>
-        <p className="sub">What each role can and cannot do. The server enforces this on every request.</p>
-        <div className="role-grid">
-          {roles.map(r => (
-            <article className="role-card" key={r.id}>
-              <h3>{r.label}</h3>
-              <p className="role-who">{r.who}</p>
-              <div className="role-cols">
-                <div><b>Can</b><ul>{r.can.map(x => <li key={x}>{x}</li>)}</ul></div>
-                {r.cannot.length > 0 && <div><b>Cannot</b><ul className="no">{r.cannot.map(x => <li key={x}>{x}</li>)}</ul></div>}
-              </div>
-            </article>
-          ))}
-        </div>
-      </div>
     </>
   );
 }

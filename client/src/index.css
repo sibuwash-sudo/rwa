@@ -400,3 +400,8 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 .field-grid > label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .field-grid > label input, .field-grid > label select, .field-grid > label textarea { width: 100%; box-sizing: border-box; font: inherit; font-weight: 400; color: var(--ink); }
 .field-grid > label.wide { grid-column: 1 / -1; }
+
+/* Users & Roles: search box above the list */
+.user-search { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; }
+.user-search input[type="search"] { flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; font: inherit; }
+.user-search input[type="search"]:focus { outline: none; border-color: var(--teal, #0f766e); }
