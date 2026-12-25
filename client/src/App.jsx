@@ -146,6 +146,15 @@ export default function App({ me, onLogout }) {
   }, [target]);
   const [users, setUsers] = useState([]);
   const [pwOpen, setPwOpen] = useState(false);
+  const [approvalCount, setApprovalCount] = useState(0);
+  const canManageUsers = perms.has("users.manage");
+  useEffect(() => {
+    if (!canManageUsers) return undefined;
+    const load = () => api.approvals().then(d => setApprovalCount(d.count)).catch(() => {});
+    load();
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, [canManageUsers]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [pwForm, setPwForm] = useState({ current: "", new: "" });
   const [pwMsg, setPwMsg] = useState("");
@@ -257,7 +266,9 @@ export default function App({ me, onLogout }) {
       </header>
 
       <div className="app-shell">
-        <SideNav tabs={tabs} tab={tab} target={target} go={go} can={can} />
+        <SideNav tabs={tabs} tab={tab} target={target} go={go} can={can}
+          badges={admin ? { complaints: stats?.openComplaints ?? 0, dues: stats?.pendingDues ?? 0, approvals: approvalCount } : {}}
+          actions={{ changePassword: () => { setPwOpen(o => !o); setPwMsg(""); } }} />
       <main className="wrap">
         {getDemo() && ["rwa_admin", "super_admin"].includes(user.realRole || user.role) && (
           <div className="view-banner demo-banner">
@@ -544,7 +555,7 @@ export default function App({ me, onLogout }) {
                   <p className="sub">Record monthly dues, collect payment, and issue a receipt — pending &amp; overdue flats are your reminder list.</p>
                   <div className="dues-bar">
                     <span><b>{inr(dues.filter(d => d.status === "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> collected · <b>{inr(dues.filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> pending ({dues.filter(d => d.status !== "Paid").length} flats)</span>
-                    {admin && <button type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>}
+                    {admin && <button id="export-csv" type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>}
                   </div>
                   {admin && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026" })); }}>
                     <input placeholder="Flat no. *" required value={dForm.flat} onChange={e => setDForm({ ...dForm, flat: e.target.value })} />

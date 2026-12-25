@@ -87,7 +87,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
         {people.length === 0 && <div className="empty">No users yet.</div>}
       </div>
 
-      <div className="card">
+      <div className="card" id="role-matrix">
         <h2>Role matrix</h2>
         <p className="sub">What each role can and cannot do. The server enforces this on every request.</p>
         <div className="role-grid">
