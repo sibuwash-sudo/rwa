@@ -26,7 +26,7 @@ const { AsyncLocalStorage } = require("async_hooks");
 // A request runs in "demo" mode only when the server has allowed it (committee or super admin). Routes never change.
 const modeStore = new AsyncLocalStorage();
 const DEMO_COLLECTIONS = ["complaints", "notices", "services", "bookings", "visitors", "flats", "dues", "suggestions",
-  "roster", "dutyCheckins", "meters", "payments", "reminders", "societies"];
+  "roster", "dutyCheckins", "meters", "payments", "reminders", "societies", "changeRequests"];
 const path = require("path");
 
 const DATA_DIR = path.join(__dirname, "data");

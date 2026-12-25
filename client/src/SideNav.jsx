@@ -14,6 +14,9 @@ const GROUPS = [
     { label: "All societies", tab: "Societies" },
     { label: "Add new society", tab: "Societies", anchor: "add-society" },
     { label: "Modify society", tab: "Societies", anchor: "society-list" },
+    { label: "Request changes", tab: "Society requests", anchor: "request-details", needs: "society.request" },
+    { label: "Office-bearers and tenure", tab: "Society requests", anchor: "office-bearers", needs: "society.request" },
+    { label: "Pending requests", tab: "Society requests", anchor: "pending-requests", needs: "society.approve", badge: "requests" },
     { label: "Change permissions", tab: "Users & Roles", anchor: "secretary-permissions", needs: "roles.manage" },
   ] },
   { heading: "Members", items: [
