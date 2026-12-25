@@ -66,11 +66,11 @@ import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
 
-const TABS = ["Top dashboard", "Dashboard", "Approvals", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
+const TABS = ["Overview", "Home", "Approvals", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
 const TAB_ACCESS = {
-  "Top dashboard": ({ can }) => can("dashboard.overview"),
-  "Dashboard": () => true,
+  "Overview": ({ can }) => can("dashboard.overview"),
+  "Home": () => true,
   "Complaints": ({ canAny }) => canAny("complaints.read.all", "complaints.read.own", "complaints.create"),
   "Notices": ({ can }) => can("notices.read"),
   "Services": ({ can }) => can("services.read"),
@@ -134,7 +134,7 @@ export default function App({ me, onLogout }) {
   const admin = user.role === "rwa_admin" || user.role === "super_admin";
   const isProvider = user.role === "service_provider";
   const tabs = TABS.filter(t => TAB_ACCESS[t]({ can, canAny }));
-  const [tab, setTab] = useState("Dashboard");
+  const [tab, setTab] = useState("Home");
   const [users, setUsers] = useState([]);
   const [pwOpen, setPwOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -248,29 +248,18 @@ export default function App({ me, onLogout }) {
       <main className="wrap">
         <section className="hero">
           <div className="hero-copy">
-            <p className="eyebrow">{getDemo() ? "Demo society" : (stats?.society?.name || "Your society")}</p>
-            <h1>RWA Sewa — society management<br />+ resident services, ek saath.</h1>
-            <p>
-              Complaints, notice board, gate visitors and trusted local services (electrician, plumber,
-              maid, doctor…) — one simple platform for residents, the RWA committee, and service providers.
-            </p>
+            <h1>RWA Sewa — society management, ek saath.</h1>
+            <p>Complaints, notices, gate visitors and local services for residents, the committee and providers.</p>
           </div>
-          <div className="hero-card">
-            <span className="hero-kicker">{getDemo() ? "Presentation data" : "Society"}</span>
+          <div className="hero-society">
+            <span className="hero-kicker">{getDemo() ? "Demo society" : "Society"}</span>
             {stats?.society?.name ? (
               <>
                 <b>{stats.society.name}</b>
-                <div className="hero-meta">{[stats.society.area, stats.society.city].filter(Boolean).join(" · ")}</div>
-                <div className="hero-figures">
-                  <div><b>{stats.society.flats ?? 0}</b><span>flats</span></div>
-                  <div><b>{stats.society.towers ?? 0}</b><span>towers</span></div>
-                </div>
+                <span className="hero-meta">{[stats.society.area, `${stats.society.flats ?? 0} flats`, `${stats.society.towers ?? 0} towers`].filter(Boolean).join(" · ")}</span>
               </>
             ) : (
-              <>
-                <b>Not set up yet</b>
-                <div className="hero-meta">Add your society name and flats to get started.</div>
-              </>
+              <span className="hero-meta">Not set up yet</span>
             )}
           </div>
         </section>
@@ -314,7 +303,7 @@ export default function App({ me, onLogout }) {
               {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>}
             </div>
 
-            {tab === "Dashboard" && (
+            {tab === "Home" && (
               <div className="grid2">
                 {canAny("complaints.read.all", "complaints.read.own") && <div className="card">
                   <h2>Latest complaints</h2>
@@ -656,7 +645,7 @@ export default function App({ me, onLogout }) {
         {tab === "Approvals" && can("users.manage") && <Approvals me={user} onError={setError} />}
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
-        {tab === "Top dashboard" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
+        {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
 
         <p className="footer">
           <b>RWA Sewa</b> v0.4 — Sign-in with five role levels (committee, owner, tenant, service provider, guard) · GPS Camera (duty check-in + geo-tagged complaint photos) · Masked contacts (only last 2 digits visible) · Prepaid electricity meters (Delhi pilot)<br />
