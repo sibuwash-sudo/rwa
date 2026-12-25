@@ -11,9 +11,9 @@ const GROUPS = [
     { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
   ] },
   { heading: "Society", items: [
-    { label: "Societies", tab: "Societies" },
-    { label: "Add", tab: "Societies", anchor: "add-society" },
-    { label: "Modify", tab: "Societies", anchor: "society-list" },
+    { label: "All societies", tab: "Societies" },
+    { label: "Add new society", tab: "Societies", anchor: "add-society" },
+    { label: "Modify society", tab: "Societies", anchor: "society-list" },
     { label: "Change permissions", tab: "Users & Roles", anchor: "secretary-permissions", needs: "roles.manage" },
   ] },
   { heading: "Members", items: [

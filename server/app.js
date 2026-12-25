@@ -351,22 +351,54 @@ function cleanChairpersons(input) {
   return { list };
 }
 const publicSociety = (s) => ({ ...s, chairpersons: (s.chairpersons || []).map(c => ({ ...c, phone: maskPhone(c.phone) })) });
+// Society profile: basic facts, registration, address and location (for matching services near a user),
+// facilities, money and contact. Everything optional except name, area and the counts. Returns { fields } or { error }.
+const SOCIETY_TYPES = ["Group housing / apartments", "Builder floors", "DDA flats", "Villas / independent houses", "Mixed"];
+const SOCIETY_AMENITIES = ["Lift", "Power backup", "Parking", "Visitor parking", "Security guards", "CCTV", "Gym", "Swimming pool", "Park / garden", "Clubhouse", "Community hall", "Kids play area", "Water tanker / borewell", "Rainwater harvesting", "Solar", "EV charging"];
+const trimTo = (v, n) => String(v ?? "").trim().slice(0, n);
+const numOrNull = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
 const societyFields = (req) => {
   const b = req.body || {};
-  const name = String(b.name || "").trim();
-  const area = String(b.area || "").trim();
-  const city = String(b.city || "Delhi").trim();
+  const name = trimTo(b.name, 120), area = trimTo(b.area, 160), city = trimTo(b.city || "Delhi", 60);
   const towers = Number(b.towers ?? 0), flats = Number(b.flats ?? 0);
-  return { name, area, city, towers, flats };
+  if (!name || !area) return { error: "Society name and area are required" };
+  if (!Number.isInteger(towers) || towers < 0 || !Number.isInteger(flats) || flats < 0) return { error: "Towers and flats must be whole numbers" };
+  const type = trimTo(b.type, 60);
+  if (type && !SOCIETY_TYPES.includes(type)) return { error: "Choose a valid society type" };
+  const yearBuilt = numOrNull(b.yearBuilt);
+  if (yearBuilt !== null && (!Number.isInteger(yearBuilt) || yearBuilt < 1900 || yearBuilt > new Date().getFullYear() + 1)) return { error: "Year built must be a valid year" };
+  const pincode = trimTo(b.pincode, 6);
+  if (pincode && !/^\d{6}$/.test(pincode)) return { error: "Pincode must be 6 digits" };
+  const latitude = numOrNull(b.latitude), longitude = numOrNull(b.longitude);
+  if ((latitude === null) !== (longitude === null)) return { error: "Enter both latitude and longitude, or neither" };
+  if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) return { error: "Latitude must be between -90 and 90" };
+  if (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) return { error: "Longitude must be between -180 and 180" };
+  const maintenance = numOrNull(b.maintenanceMonthly);
+  if (maintenance !== null && (!Number.isFinite(maintenance) || maintenance < 0)) return { error: "Maintenance must be a positive amount" };
+  const officePhone = digits(b.officePhone);
+  if (officePhone && officePhone.length !== 10) return { error: "Office phone must be 10 digits" };
+  const officeEmail = trimTo(b.officeEmail, 120).toLowerCase();
+  if (officeEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(officeEmail)) return { error: "Enter a valid office email" };
+  const website = trimTo(b.website, 160);
+  if (website && !/^https?:\/\/[^\s]+$/i.test(website)) return { error: "Website must start with http:// or https://" };
+  const amenities = (Array.isArray(b.amenities) ? b.amenities : []).map(a => trimTo(a, 40)).filter(a => SOCIETY_AMENITIES.includes(a));
+  return { fields: {
+    name, area, city, towers, flats,
+    type, yearBuilt, registrationNo: trimTo(b.registrationNo, 60), rwaRegistrationNo: trimTo(b.rwaRegistrationNo, 60),
+    addressLine: trimTo(b.addressLine, 200), locality: trimTo(b.locality, 100), state: trimTo(b.state || "Delhi", 60), pincode,
+    landmark: trimTo(b.landmark, 160), nearestMetro: trimTo(b.nearestMetro, 120), latitude, longitude,
+    amenities: [...new Set(amenities)], maintenanceMonthly: maintenance,
+    officePhone, officeEmail, website, notes: trimTo(b.notes, 1000),
+  } };
 };
 app.get("/api/societies", need("societies.manage"), wrap(async (req, res) => {
   const db = await loadDB();
   res.json((db.societies || []).map(publicSociety));
 }));
 app.post("/api/societies", need("societies.manage"), wrap(async (req, res) => {
-  const f = societyFields(req);
-  if (!f.name || !f.area) return res.status(400).json({ error: "Society name and area are required" });
-  if (!Number.isInteger(f.towers) || f.towers < 0 || !Number.isInteger(f.flats) || f.flats < 0) return res.status(400).json({ error: "Towers and flats must be whole numbers" });
+  const sf = societyFields(req);
+  if (sf.error) return res.status(400).json({ error: sf.error });
+  const f = sf.fields;
   const cp = cleanChairpersons(req.body?.chairpersons);
   if (cp.error) return res.status(400).json({ error: cp.error });
   const db = await loadDB(); db.societies ||= [];
@@ -381,12 +413,11 @@ app.patch("/api/societies/:id", need("societies.manage"), wrap(async (req, res) 
   const db = await loadDB();
   const item = (db.societies || []).find(s => s.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
-  const f = societyFields(req);
-  if (!f.name || !f.area) return res.status(400).json({ error: "Society name and area are required" });
-  if (!Number.isInteger(f.towers) || f.towers < 0 || !Number.isInteger(f.flats) || f.flats < 0) return res.status(400).json({ error: "Towers and flats must be whole numbers" });
+  const sf = societyFields(req);
+  if (sf.error) return res.status(400).json({ error: sf.error });
   const cp = cleanChairpersons(req.body?.chairpersons);
   if (cp.error) return res.status(400).json({ error: cp.error });
-  Object.assign(item, f);
+  Object.assign(item, sf.fields);
   if (cp.list) {
     // Keep the stored phone and email when the client sends back a masked phone.
     item.chairpersons = cp.list.map(c => {
