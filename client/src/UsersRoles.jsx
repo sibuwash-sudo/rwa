@@ -37,10 +37,10 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
   return (
     <>
       {isSuper && <SecretaryPermissions onError={onError} />}
-      <div className="card">
+      <div className="card" id="people">
         <h2>Users &amp; roles</h2>
         <p className="sub">Anyone who signs up with Google becomes a registered member, which is not verified. Verify a member after you check who they are, and the ✓ Verified badge shows on their account. Owners and tenants are tied to a flat. At least one active committee member must remain.</p>
-        <form className="form" onSubmit={e => {
+        <form id="add-user" className="form" onSubmit={e => {
           e.preventDefault();
           run(async () => {
             await api.createUser({ ...form, flat: needsFlat ? form.flat : "-" });
@@ -128,7 +128,7 @@ function SecretaryPermissions({ onError }) {
   };
 
   return (
-    <div className="card">
+    <div className="card" id="secretary-permissions">
       <h2>Secretary permissions</h2>
       <p className="sub">Tick what the Secretary role may do. Anything not ticked is blocked. Only you (super admin) can change this.</p>
       <div className="perm-grid">

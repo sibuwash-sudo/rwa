@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles from "./UsersRoles.jsx";
 import SocietiesDashboard from "./SocietiesDashboard.jsx";
 import TopOfficialDashboard from "./TopOfficialDashboard.jsx";
+import SideNav from "./SideNav.jsx";
 import Approvals from "./Approvals.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
@@ -135,6 +136,14 @@ export default function App({ me, onLogout }) {
   const isProvider = user.role === "service_provider";
   const tabs = TABS.filter(t => TAB_ACCESS[t]({ can, canAny }));
   const [tab, setTab] = useState("Home");
+  // Side panel jumps: remember the tab and the section to scroll to (highlight + scroll).
+  const [target, setTarget] = useState({ tab: null, anchor: null, n: 0 });
+  const go = (t, anchor = null) => { setTab(t); setTarget({ tab: t, anchor, n: Date.now() }); };
+  useEffect(() => {
+    if (!target.anchor) return undefined;
+    const id = setTimeout(() => document.getElementById(target.anchor)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    return () => clearTimeout(id);
+  }, [target]);
   const [users, setUsers] = useState([]);
   const [pwOpen, setPwOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -210,11 +219,6 @@ export default function App({ me, onLogout }) {
             <div>RWA Sewa<small>Apki society, hamari seva</small></div>
           </a>
           {stats?.society?.name && <span className="society-pill">📍 {stats.society.name}{stats.society.area ? `, ${stats.society.area}` : ""}</span>}
-          <nav className="nav" aria-label="Sections">
-            {tabs.map(t => (
-              <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
-            ))}
-          </nav>
           <div className="account" aria-label="Your account">
             <button type="button" className="avatar-btn" aria-haspopup="menu" aria-expanded={accountOpen}
               title={user.name} onClick={() => setAccountOpen(o => !o)}>
@@ -252,6 +256,8 @@ export default function App({ me, onLogout }) {
         </div>
       </header>
 
+      <div className="app-shell">
+        <SideNav tabs={tabs} tab={tab} target={target} go={go} can={can} />
       <main className="wrap">
         {getDemo() && ["rwa_admin", "super_admin"].includes(user.realRole || user.role) && (
           <div className="view-banner demo-banner">
@@ -644,6 +650,7 @@ export default function App({ me, onLogout }) {
           </nav>
         </footer>
       </main>
+      </div>
     </>
   );
 }

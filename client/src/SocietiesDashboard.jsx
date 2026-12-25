@@ -50,7 +50,7 @@ export default function SocietiesDashboard({ onError }) {
         <div className="stat"><div className="num">{totalChairs}</div><div className="label">Office-bearers recorded</div></div>
       </div>
 
-      <div className="card">
+      <div className="card" id="society-list">
         <h2>Onboarded societies</h2>
         <p className="sub">Each society and its chairperson, president, secretary and treasurer. Mobile numbers are masked. Complaint and dues figures are shown in each society once its records are kept separately (next step).</p>
         {list && list.length > 0 ? (
@@ -74,7 +74,7 @@ export default function SocietiesDashboard({ onError }) {
         ) : <div className="empty">{list ? "No societies yet." : "Loading…"}</div>}
       </div>
 
-      <div className="card">
+      <div className="card" id="add-society">
         <h2>{editingId ? "Edit society" : "Add a society"}</h2>
         <form className="form" onSubmit={save}>
           <div className="row">
