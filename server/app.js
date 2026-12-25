@@ -453,12 +453,45 @@ app.patch("/api/societies/:id", need("societies.manage"), wrap(async (req, res) 
 // A registered member signs up with role "visitor" and verified false. Approving sets their real role,
 // flat and verified badge. Rejecting disables the login (it can be re-enabled on Users & Roles).
 const isPending = (u) => u.role === "visitor" && u.verified !== true && u.active !== false;
+// Search for approvals (?q=): name, username, email, flat, role, decision, who approved or rejected, or the full mobile number.
+const approvalQuery = (req) => String(req.query.q || "").trim().toLowerCase().slice(0, 100);
+const approvalMatches = (u, q) => {
+  if (!q) return true;
+  const decision = u.approvedAt && (!u.rejectedAt || u.approvedAt >= u.rejectedAt) ? "approved" : u.rejectedAt ? "rejected" : "";
+  const text = [u.name, u.username, u.email, u.flat, A.publicUser(u).roleLabel, decision, u.approvedBy, u.rejectedBy].join(" ").toLowerCase();
+  const qDigits = q.replace(/\D/g, "");
+  return text.includes(q) || (!!qDigits && String(u.phone || "").replace(/\D/g, "").includes(qDigits));
+};
 app.get("/api/approvals", need("users.manage"), wrap(async (req, res) => {
   const db = await loadDB();
-  const pending = (db.users || []).filter(isPending)
+  const q = approvalQuery(req);
+  const all = (db.users || []).filter(isPending);
+  const pending = all.filter(u => approvalMatches(u, q))
     .sort((a, b) => String(a.requestedAt || "").localeCompare(String(b.requestedAt || "")))
     .map(u => ({ id: u.id, name: u.name, email: u.email || "", phone: maskPhone(u.phone), flat: u.flat && u.flat !== "-" ? u.flat : "", requestedAt: u.requestedAt || null }));
-  res.json({ pending, count: pending.length });
+  res.json({ pending, count: all.length });
+}));
+// History: everyone the committee has approved or rejected, newest first. Mobile numbers stay masked.
+app.get("/api/approvals/history", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const q = approvalQuery(req);
+  const rows = (db.users || [])
+    .filter(u => u.approvedAt || u.rejectedAt)
+    .map(u => {
+      const approved = u.approvedAt && (!u.rejectedAt || u.approvedAt >= u.rejectedAt);
+      return {
+        id: u.id, name: u.name, username: u.username, email: u.email || "", phone: maskPhone(u.phone),
+        flat: u.flat && u.flat !== "-" ? u.flat : "", roleLabel: A.publicUser(u).roleLabel,
+        decision: approved ? "approved" : "rejected",
+        by: (approved ? u.approvedBy : u.rejectedBy) || "",
+        at: (approved ? u.approvedAt : u.rejectedAt) || null,
+        _u: u,
+      };
+    })
+    .filter(r => approvalMatches(r._u, q))
+    .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")))
+    .map(({ _u, ...r }) => r);
+  res.json({ history: rows.slice(0, 500), total: rows.length });
 }));
 app.post("/api/approvals/:id/approve", need("users.manage"), wrap(async (req, res) => {
   const db = await loadDB();
