@@ -19,6 +19,8 @@ const GROUPS = [
     { label: "Approvals", tab: "Approvals", badge: "approvals" },
     { label: "Users & Roles", tab: "Users & Roles" },
     { label: "Add new", tab: "Add user" },
+  ] },
+  { heading: "Flats / Inventory", items: [
     { label: "Flats", tab: "Flats setup", needs: "flats.manage" },
   ] },
   { heading: "Work", items: [
