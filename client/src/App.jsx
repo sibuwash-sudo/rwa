@@ -253,13 +253,6 @@ export default function App({ me, onLogout }) {
       </header>
 
       <main className="wrap">
-        <section className="hero">
-          <div className="hero-copy">
-            <h1>RWA Sewa — society management, ek saath.</h1>
-            <p>Complaints, notices, gate visitors and local services for residents, the committee and providers.</p>
-          </div>
-        </section>
-
         {getDemo() && ["rwa_admin", "super_admin"].includes(user.realRole || user.role) && (
           <div className="view-banner demo-banner">
             <b>Demo society</b> — dummy records for presentations only. Nothing here is real, and changes do not touch real data.
