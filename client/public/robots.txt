@@ -3,6 +3,7 @@ User-agent: *
 Allow: /
 Disallow: /app
 Disallow: /login
+Disallow: /signup
 Disallow: /api/
 
 Sitemap: https://rwasewa.gritias.com/sitemap.xml

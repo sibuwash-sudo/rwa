@@ -140,6 +140,7 @@ export default function Login() {
               </form>
             </>
           )}
+          <p className="login-note">New to RWA Sewa? <a href="/signup">Sign up with Google</a>.</p>
           <p className="login-note">Demo society: the accounts below use sample data for a fictional society. A real society gets its own accounts from the RWA office.</p>
         </section>
 

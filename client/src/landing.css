@@ -131,3 +131,6 @@ a.logo{color:var(--ink);text-decoration:none}
 .person figcaption { padding: 14px 16px 18px; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .person figcaption b { color: var(--ink); }
 @media (max-width: 800px) { .people-grid { grid-template-columns: 1fr; } }
+
+.steps-mini { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; color: var(--ink); font-size: 15px; }
+.steps-mini b { color: var(--teal); }

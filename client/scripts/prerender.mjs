@@ -29,6 +29,7 @@ console.log(`prerender: wrote ${file} (${out.length} bytes, FAQ ${FAQS.length} i
 const SHELLS = [
   { dir: "app", title: "RWA Sewa Dashboard — Live demo" },
   { dir: "login", title: "Sign in — RWA Sewa" },
+  { dir: "signup", title: "Sign up — RWA Sewa" },
 ];
 for (const { dir, title } of SHELLS) {
   const shell = tpl

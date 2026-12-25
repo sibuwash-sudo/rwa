@@ -565,6 +565,7 @@ if (fs.existsSync(clientDist)) {
   };
   app.get(["/app", "/app/*"], shellRoute("app"));
   app.get(["/login", "/login/*"], shellRoute("login"));
+  app.get(["/signup", "/signup/*"], shellRoute("signup"));
   app.use(express.static(clientDist));
   app.get("*", (req, res, next) => {
     if (req.path.startsWith("/api")) return next();
