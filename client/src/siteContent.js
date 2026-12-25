@@ -16,7 +16,7 @@ export const FAQS = [
   },
   {
     q: "Is there a live demo I can try?",
-    a: "Yes. Open the live demo, sign in as the committee, an owner, a tenant, a service provider or a guard, and see what each role can do. The demo uses sample data for a fictional society.",
+    a: "Yes. The demo uses sample data for a fictional society, and it shows what each role sees: the committee, an owner, a tenant, a service provider and a guard. Each role sees only its own part.",
   },
   {
     q: "Does it work on a mobile phone?",

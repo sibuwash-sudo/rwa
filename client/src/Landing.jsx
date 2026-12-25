@@ -71,7 +71,7 @@ export default function Landing() {
             <a href="#how">How it works</a>
             <a href="#faq">FAQ</a>
           </nav>
-          <a className="btn" href="/login">Try live demo</a>
+          <a className="btn" href="#how">See how it works</a>
         </div>
       </header>
 
@@ -87,8 +87,8 @@ export default function Landing() {
                 vendor and publish notices, for residents, the committee and service providers alike.
               </p>
               <div className="cta-row">
-                <a className="btn big" href="/login">Open the live demo →</a>
-                <a className="btn ghost big" href="#features">See all features</a>
+                <a className="btn big" href="#features">See all features →</a>
+                <a className="btn ghost big" href="#how">How it works</a>
               </div>
               <ul className="trust-line">
                 <li>✓ No app to install</li>
@@ -97,6 +97,9 @@ export default function Landing() {
               </ul>
             </div>
             <aside className="hero-panel" aria-label="Live numbers from the demo society">
+              <figure className="hero-media">
+                <img src="/images/society-life.gif" width="560" height="392" alt="Committee members, a flat owner, a security guard and residents of an Indian housing society, shown in turn (illustrative photos)" />
+              </figure>
               <div className="hp-head">Live from the demo society</div>
               <div className="hp-sub">{stats?.society?.name || "Green Valley Heights"}, {stats?.society?.area || "Dwarka, Delhi"}</div>
               <div className="hp-grid">
@@ -104,7 +107,6 @@ export default function Landing() {
                   <div className="hp-cell" key={x.l}><b>{x.n}</b><span>{x.l}</span></div>
                 ))}
               </div>
-              <a className="hp-link" href="/login">Explore the dashboard →</a>
             </aside>
           </div>
         </section>
@@ -135,6 +137,27 @@ export default function Landing() {
                   <p>{f.text}</p>
                 </article>
               ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-sec" aria-labelledby="people-h">
+          <div className="lp-wrap">
+            <p className="eyebrow">Built for people, not paperwork</p>
+            <h2 id="people-h">Less chasing, more time for neighbours</h2>
+            <div className="people-grid">
+              <figure className="person">
+                <img src="/images/flat-owner.jpg" width="1248" height="832" loading="lazy" alt="A flat owner paying society maintenance dues on her phone at home (illustrative photo)" />
+                <figcaption><b>Flat owners</b> pay dues and get a receipt from their phone, without a trip to the office.</figcaption>
+              </figure>
+              <figure className="person">
+                <img src="/images/security-guard.jpg" width="1248" height="832" loading="lazy" alt="A security guard greeting a resident at the gate of a Delhi housing society (illustrative photo)" />
+                <figcaption><b>Guards</b> see who is expected at the gate and record their duty check-in.</figcaption>
+              </figure>
+              <figure className="person">
+                <img src="/images/residents-meeting.jpg" width="1248" height="832" loading="lazy" alt="Residents attending a general body meeting in a society clubhouse (illustrative photo)" />
+                <figcaption><b>Residents</b> get notices, raise complaints and vote on decisions at the meeting, with the record kept.</figcaption>
+              </figure>
             </div>
           </div>
         </section>
@@ -194,7 +217,7 @@ export default function Landing() {
           <div className="lp-wrap">
             <h2>Give your RWA a digital office this month</h2>
             <p>Open the live demo, try the dues ledger and the complaint flow, and see what your society could run on.</p>
-            <a className="btn big light" href="/login">Open the live demo →</a>
+            <a className="btn big light" href="#features">See what it does →</a>
           </div>
         </section>
       </main>
@@ -203,7 +226,6 @@ export default function Landing() {
         <div className="lp-wrap lp-foot-in">
           <span><b>RWA Sewa</b> · RWA management software · Delhi</span>
           <nav aria-label="Footer">
-            <a href="/login">Live demo</a>
             <a href="#features">Features</a>
             <a href="#faq">FAQ</a>
           </nav>
