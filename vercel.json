@@ -25,6 +25,14 @@
       "destination": "/login/index.html"
     },
     {
+      "source": "/signup",
+      "destination": "/signup/index.html"
+    },
+    {
+      "source": "/signup/:path*",
+      "destination": "/signup/index.html"
+    },
+    {
       "source": "/:path*",
       "destination": "/index.html"
     }

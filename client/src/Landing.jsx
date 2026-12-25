@@ -72,7 +72,7 @@ export default function Landing() {
             <a href="#faq">FAQ</a>
           </nav>
           <a className="btn ghost" href="/login">Sign in</a>
-          <a className="btn" href="#how">See how it works</a>
+          <a className="btn" href="/signup">Sign up</a>
         </div>
       </header>
 
@@ -228,6 +228,7 @@ export default function Landing() {
           <span><b>RWA Sewa</b> · RWA management software · Delhi</span>
           <nav aria-label="Footer">
             <a href="/login">Sign in</a>
+            <a href="/signup">Sign up</a>
             <a href="#features">Features</a>
             <a href="#faq">FAQ</a>
           </nav>
