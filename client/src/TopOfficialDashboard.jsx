@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
+import { COMPLAINTS_ENABLED } from "./features.js";
 
 // Super admin only: achieved goals and work still to be done. Stats are shown directly as compact tiles.
 // It refreshes itself every 10 seconds and when the window regains focus. The server enforces dashboard.overview.
@@ -88,7 +89,7 @@ export default function TopOfficialDashboard({ onError }) {
         <div className="ov-title">Work to be done</div>
         <Tiles items={[
           { label: "Pending dues", value: num(p.pendingDues), sub: `${inr(p.pendingDuesAmount)} to collect`, tone: "warn" },
-          { label: "Pending complaints", value: num(p.pendingComplaints), sub: `${num(p.highPriorityComplaints)} high priority`, tone: "warn" },
+          ...(COMPLAINTS_ENABLED ? [{ label: "Pending complaints", value: num(p.pendingComplaints), sub: `${num(p.highPriorityComplaints)} high priority`, tone: "warn" }] : []),
           { label: "Waiting for approval", value: num(p.pendingVerifications), sub: "registered members", tone: "warn" },
           { label: "Disabled accounts", value: num(p.disabledAccounts) },
         ]} />

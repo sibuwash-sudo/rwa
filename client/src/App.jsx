@@ -67,6 +67,7 @@ function ViewAsPicker({ viewingAs, currentRole, currentFlat }) {
 import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
+import { COMPLAINTS_ENABLED } from "./features.js";
 
 const TABS = ["Overview", "Home", "Approvals", "Society requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
@@ -137,7 +138,7 @@ export default function App({ me, onLogout }) {
   const canAny = (...ps) => ps.some(p => perms.has(p));
   const admin = user.role === "rwa_admin" || user.role === "super_admin";
   const isProvider = user.role === "service_provider";
-  const tabs = TABS.filter(t => TAB_ACCESS[t]({ can, canAny }));
+  const tabs = TABS.filter(t => (COMPLAINTS_ENABLED || t !== "Complaints") && TAB_ACCESS[t]({ can, canAny }));
   const [tab, setTab] = useState("Home");
   // Side panel jumps: remember the tab and the section to scroll to (highlight + scroll).
   const [target, setTarget] = useState({ tab: null, anchor: null, n: 0 });
@@ -192,7 +193,7 @@ export default function App({ me, onLogout }) {
     try {
       const [st, c, n, s, b, v, f, d, sg, du, mt, us] = await Promise.all([
         api.stats(),
-        gate(canAny("complaints.read.all", "complaints.read.own"), api.complaints, []),
+        gate(COMPLAINTS_ENABLED && canAny("complaints.read.all", "complaints.read.own"), api.complaints, []),
         gate(can("notices.read"), api.notices, []),
         gate(can("services.read"), api.services, []),
         gate(canAny("bookings.read.all", "bookings.read.own", "bookings.read.provider"), api.bookings, []),
@@ -314,7 +315,7 @@ export default function App({ me, onLogout }) {
         {!loading && (
           <>
             <div className="stats">
-              <div className="stat"><div className="num">{stats?.openComplaints ?? 0}</div><div className="label">Open complaints</div></div>
+              {COMPLAINTS_ENABLED && <div className="stat"><div className="num">{stats?.openComplaints ?? 0}</div><div className="label">Open complaints</div></div>}
               <div className="stat"><div className="num">{stats?.notices ?? 0}</div><div className="label">Notice board posts</div></div>
               {admin && <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>}
               {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>}
@@ -322,7 +323,7 @@ export default function App({ me, onLogout }) {
 
             {tab === "Home" && (
               <div className="grid2">
-                {canAny("complaints.read.all", "complaints.read.own") && <div className="card">
+                {COMPLAINTS_ENABLED && canAny("complaints.read.all", "complaints.read.own") && <div className="card">
                   <h2>Latest complaints</h2>
                   <p className="sub">Recently raised by residents.</p>
                   {complaints.slice(0, 3).map(c => (
@@ -348,7 +349,7 @@ export default function App({ me, onLogout }) {
               </div>
             )}
 
-            {tab === "Complaints" && (
+            {COMPLAINTS_ENABLED && tab === "Complaints" && (
               <div className="card">
                 <h2>Complaints / Requests</h2>
                 <p className="sub">{admin ? "Every complaint in the society. Start work or mark it resolved." : "Raise an issue for your flat. The RWA office tracks it until it is resolved."}</p>
