@@ -1,7 +1,28 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles from "./UsersRoles.jsx";
 import SocietiesDashboard from "./SocietiesDashboard.jsx";
-import { setViewAs, getViewAs } from "./api.js";
+import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
+
+// Shown for features that are not part of Phase 1 yet.
+function ComingSoon({ name }) {
+  const body = (
+    <>
+      <h2 style={{ marginTop: 0 }}>{name} <span className="soon-tag">Coming soon</span></h2>
+      <p className="sub">This part of RWA Sewa is planned after Phase 1 (dues, flats, notices, complaints and committee users).</p>
+    </>
+  );
+  return <div className="card">{body}</div>;
+}
+
+// Committee and super admin only: switch the app to the dummy demo society for presentations.
+function DemoSwitch() {
+  const on = getDemo();
+  return (
+    <button type="button" className="account-btn" onClick={() => { setDemo(!on); window.location.reload(); }}>
+      {on ? "Leave demo" : "Demo society"}
+    </button>
+  );
+}
 
 // Super admin only: pick a role to see the app as that role. Reloads so every screen follows the choice.
 const VIEW_OPTIONS = [
@@ -200,6 +221,7 @@ export default function App({ me, onLogout }) {
               <div className="account-name">{user.name} <VerifyBadge compact verified={user.verified} /></div>
               <div className="account-role">{user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}</div>
             </div>
+            {["rwa_admin", "super_admin"].includes(user.realRole || user.role) && <DemoSwitch />}
             <button type="button" className="account-btn" onClick={() => { setPwOpen(o => !o); setPwMsg(""); }}>Password</button>
             <button type="button" className="account-btn" onClick={onLogout}>Sign out</button>
           </div>
@@ -222,6 +244,11 @@ export default function App({ me, onLogout }) {
           </div>
         </section>
 
+        {getDemo() && ["rwa_admin", "super_admin"].includes(user.realRole || user.role) && (
+          <div className="view-banner demo-banner">
+            <b>Demo society</b> — dummy records for presentations only. Nothing here is real, and changes do not touch real data.
+          </div>
+        )}
         {user.viewingAs && (
           <div className="view-banner">
             You are viewing as <b>{user.roleLabel}</b>{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}. This shows only what that role can see.
@@ -252,13 +279,8 @@ export default function App({ me, onLogout }) {
             <div className="stats">
               <div className="stat"><div className="num">{stats?.openComplaints ?? 0}</div><div className="label">Open complaints</div></div>
               <div className="stat"><div className="num">{stats?.notices ?? 0}</div><div className="label">Notice board posts</div></div>
-              <div className="stat"><div className="num">{stats?.availableProviders ?? 0}</div><div className="label">Providers available now</div></div>
-              <div className="stat"><div className="num">{stats?.bookings ?? 0}</div><div className="label">Service bookings</div></div>
-              <div className="stat"><div className="num">{stats?.expectedVisitors ?? 0}</div><div className="label">Visitors expected</div></div>
               {admin && <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>}
               {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>}
-              <div className="stat"><div className="num">{stats?.prepaidMeters ?? 0}</div><div className="label">Prepaid meters, Delhi pilot ({stats?.lowBalanceMeters ?? 0} low balance)</div></div>
-              <div className="stat"><div className="num">{stats?.dutyCheckins ?? 0}</div><div className="label">GPS duty check-ins</div></div>
             </div>
 
             {tab === "Dashboard" && (
@@ -356,7 +378,8 @@ export default function App({ me, onLogout }) {
               </div>
             )}
 
-            {tab === "Services" && (
+            {tab === "Services" && <ComingSoon name="Services and bookings" />}
+            {false && tab === "Services" && (
               <>
                 <div className="card">
                   <h2>Seva — Services for Residents</h2>
@@ -409,7 +432,8 @@ export default function App({ me, onLogout }) {
               </>
             )}
 
-            {tab === "Gate / Visitors" && (
+            {tab === "Gate / Visitors" && <ComingSoon name="Gate, visitors and duty roster" />}
+            {false && tab === "Gate / Visitors" && (
               <>
               {canAny("visitors.read.all", "visitors.read.own", "visitors.create") && <div className="card">
                 <h2>Gate &amp; Visitors</h2>
@@ -541,7 +565,8 @@ export default function App({ me, onLogout }) {
                   {dues.length === 0 && <div className="empty">No dues recorded yet.</div>}
                 </div>}
 
-                {can("suggestions.read") && <div className="card">
+                <ComingSoon name="Suggestion box" />
+                {false && can("suggestions.read") && <div className="card">
                   <h2>Suggestion Box</h2>
                   <p className="sub">Ideas from owners &amp; tenants — post with your name, or anonymously.</p>
                   {can("suggestions.create") && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createSuggestion(sgForm)).then(() => setSgForm({ ...sgForm, title: "" })); }}>
@@ -564,7 +589,8 @@ export default function App({ me, onLogout }) {
                   {suggestions.length === 0 && <div className="empty">No suggestions yet.</div>}
                 </div>}
 
-                {canAny("meters.read.all", "meters.read.own") && <div className="card">
+                <ComingSoon name="Prepaid electricity meters" />
+                {false && canAny("meters.read.all", "meters.read.own") && <div className="card">
                   <h2>⚡ Prepaid Electricity Meters — Delhi Pilot</h2>
                   <p className="sub">Pay <b>before</b> use — no overdues, no hassle (esp. owner ↔ tenant). Recharge adds balance; “usage” deducts it, like a real prepaid meter wallet. Low balance under ₹300 is flagged for a reminder. Pilot city: <b>Delhi</b> (founder decision) — production would integrate with the Delhi DISCOM/smart-meter system.</p>
                   {can("meters.manage") && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createMeter({ ...mForm, balance: Number(mForm.balance || 0) })).then(() => setMForm({ flat: "", holder: "", balance: "" })); }}>

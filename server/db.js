@@ -20,6 +20,13 @@
 //    from it for DB_CACHE_TTL_MS (default 0 = always re-read the store, so multiple
 //    serverless instances stay coherent).
 const fs = require("fs");
+const { AsyncLocalStorage } = require("async_hooks");
+
+// Real data and demo data live in one stored document: the real records at the top level, the demo set under `demo`.
+// A request runs in "demo" mode only when the server has allowed it (committee or super admin). Routes never change.
+const modeStore = new AsyncLocalStorage();
+const DEMO_COLLECTIONS = ["complaints", "notices", "services", "bookings", "visitors", "flats", "dues", "suggestions",
+  "roster", "dutyCheckins", "meters", "payments", "reminders", "societies"];
 const path = require("path");
 
 const DATA_DIR = path.join(__dirname, "data");
@@ -169,8 +176,44 @@ function ensureUsers(db) {
   return changed;
 }
 
+// One-time split: everything that exists now becomes the demo set. The real set starts empty, and only
+// real sign-ins are kept (accounts with an email or Google link). Returns true when it changed the document.
+function splitDemo(root) {
+  if (!isPlainObject(root) || root.demo) return false;
+  root.demo = JSON.parse(JSON.stringify(root));
+  for (const k of DEMO_COLLECTIONS) root[k] = [];
+  root.users = (Array.isArray(root.users) ? root.users : []).filter(u => u.googleSub || u.email);
+  root.society = { id: "soc-1", name: "", area: "", city: "Delhi", towers: 0, flats: 0 };
+  return true;
+}
+function migrate(data) {
+  const a = ensureUsers(data);
+  const b = process.env.RWA_DEMO_SPLIT === "0" ? false : splitDemo(data);
+  return a || b;
+}
+
+// Runs fn with the given data mode ("real" or "demo"). Used by the request middleware after the role check.
+function runInMode(mode, fn) { return modeStore.run(mode, fn); }
+function currentMode() { return modeStore.getStore() || "real"; }
+
 // ---------- public API ----------
+// Returns the document the current request should read and change (real or demo).
 async function loadDB() {
+  const root = await loadRoot();
+  if (currentMode() !== "demo") return root;
+  if (!isPlainObject(root.demo)) { root.demo = seedDB(); }
+  return root.demo;
+}
+async function saveDB(db) {
+  if (currentMode() === "demo") {
+    const root = await loadRoot();
+    root.demo = db;
+    return saveRoot(root);
+  }
+  return saveRoot(db);
+}
+
+async function loadRoot() {
   if (cache.db && Date.now() - cache.at < cacheTtlMs()) return cache.db;
 
   const cfg = supabaseConfig();
@@ -181,7 +224,7 @@ async function loadDB() {
         data = seedDB();                 // first load: row missing or data = {}
         await sbPutDocument(cfg, data);
       }
-      if (ensureUsers(data)) {
+      if (migrate(data)) {
         try { await sbPutDocument(cfg, data); } catch (e) { console.error("[db] could not save user migration:", e.message); }
       }
       cache.db = data; cache.at = Date.now(); cache.source = "supabase"; cache.lastError = null;
@@ -193,12 +236,12 @@ async function loadDB() {
   }
 
   const data = loadFile();
-  if (ensureUsers(data)) saveFile(data);
+  if (migrate(data)) saveFile(data);
   cache.db = data; cache.at = Date.now(); cache.source = "file";
   return data;
 }
 
-async function saveDB(db) {
+async function saveRoot(db) {
   cache.db = db; cache.at = Date.now(); cache.source = null;
 
   const cfg = supabaseConfig();
@@ -226,4 +269,4 @@ function uid(prefix) {
   return prefix + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-module.exports = { loadDB, saveDB, uid, dbStatus };
+module.exports = { loadDB, saveDB, uid, dbStatus, runInMode, currentMode, splitDemo, DEMO_COLLECTIONS };

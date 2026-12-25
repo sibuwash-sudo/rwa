@@ -11,12 +11,17 @@ export function getViewAs() {
 export function setViewAs(v) {
   if (v) localStorage.setItem(VIEW_KEY, JSON.stringify(v)); else localStorage.removeItem(VIEW_KEY);
 }
+// Demo society: dummy records for presentations. Only committee and super admin can turn it on (server checks).
+const DEMO_KEY = "rwa-demo";
+export function getDemo() { return localStorage.getItem(DEMO_KEY) === "1"; }
+export function setDemo(on) { if (on) localStorage.setItem(DEMO_KEY, "1"); else localStorage.removeItem(DEMO_KEY); }
 async function req(path, options = {}) {
   const view = getViewAs();
   const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": view.flat || "-" } : {};
+  const demoHeaders = getDemo() ? { "X-Data-Mode": "demo" } : {};
   const res = await fetch(BASE + path, {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...viewHeaders },
+    headers: { "Content-Type": "application/json", ...viewHeaders, ...demoHeaders },
     ...options,
   });
   if (!res.ok) {
