@@ -14,8 +14,51 @@ const ROLE_OPTIONS = [
 ];
 const EMPTY = { name: "", username: "", role: "owner", flat: "", password: "", phone: "", email: "" };
 
-export default function UsersRoles({ users, onChanged, onError, me }) {
+// "Add user" screen: only the form for creating a login. The list of people is on the Users & Roles screen.
+export function AddUser({ onChanged, onError, me }) {
   const [form, setForm] = useState(EMPTY);
+  const [msg, setMsg] = useState("");
+  const isSuper = me?.role === "super_admin";
+  // Super admin sees the top-official choices. Others see only the committee roles.
+  const options = isSuper
+    ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }]
+    : ROLE_OPTIONS;
+  const needsFlat = form.role === "owner" || form.role === "tenant";
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setMsg("");
+    try {
+      await api.createUser({ ...form, flat: needsFlat ? form.flat : "-" });
+      setMsg(`Added ${form.name}. Share the username and password with them directly. You can see them on Users & Roles.`);
+      setForm(EMPTY);
+      await onChanged();
+    } catch (err) { onError(err.message); }
+  };
+
+  return (
+    <div className="card" id="add-user">
+      <h2>Add user</h2>
+      <p className="sub">Create a login for a new member, owner, tenant or committee member. To change or remove someone who already has a login, go to Users &amp; Roles.</p>
+      <form className="form" onSubmit={submit}>
+        <input placeholder="Full name *" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+        <input placeholder="Username * (letters, digits, . _ -)" required value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} />
+        <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
+          {options.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+        </select>
+        {needsFlat && <input placeholder="Flat (e.g. A-103) *" required value={form.flat} onChange={e => setForm({ ...form, flat: e.target.value })} />}
+        <input placeholder="Temporary password * (8+ characters)" required minLength={8} type="text" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
+        <input placeholder="Mobile (stored; shown masked)" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
+        <input placeholder="Google email (optional, lets them use Continue with Google)" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
+        <button className="btn" type="submit">Add user</button>
+      </form>
+      {msg && <p className="sub" style={{ marginTop: 10 }}>{msg}</p>}
+    </div>
+  );
+}
+
+// "Users & Roles" screen: the list of people with their role, verification and login status. No add form here.
+export default function UsersRoles({ users, onChanged, onError, me }) {
   const [msg, setMsg] = useState("");
   const [roles, setRoles] = useState([]);
   const people = users;
@@ -24,7 +67,6 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
   const options = isSuper
     ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }]
     : ROLE_OPTIONS;
-  const needsFlat = form.role === "owner" || form.role === "tenant";
 
   useEffect(() => { api.auth.roles().then(d => setRoles(d.roles)).catch(() => {}); }, []);
 
@@ -39,25 +81,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
       {isSuper && <SecretaryPermissions onError={onError} />}
       <div className="card" id="people">
         <h2>Users &amp; roles</h2>
-        <p className="sub">Anyone who signs up with Google becomes a registered member, which is not verified. Verify a member after you check who they are, and the ✓ Verified badge shows on their account. Owners and tenants are tied to a flat. At least one active committee member must remain.</p>
-        <form id="add-user" className="form" onSubmit={e => {
-          e.preventDefault();
-          run(async () => {
-            await api.createUser({ ...form, flat: needsFlat ? form.flat : "-" });
-            setForm(EMPTY);
-          }, `Added ${form.name}. Share the username and password with them directly.`);
-        }}>
-          <input placeholder="Full name *" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-          <input placeholder="Username * (letters, digits, . _ -)" required value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} />
-          <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
-            {options.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select>
-          {needsFlat && <input placeholder="Flat (e.g. A-103) *" required value={form.flat} onChange={e => setForm({ ...form, flat: e.target.value })} />}
-          <input placeholder="Temporary password * (8+ characters)" required minLength={8} type="text" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
-          <input placeholder="Mobile (stored; shown masked)" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
-          <input placeholder="Google email (optional, lets them use Continue with Google)" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
-          <button className="btn" type="submit">Add user</button>
-        </form>
+        <p className="sub">Everyone with a login is listed here. Verify a member after you check who they are, and the ✓ Verified badge shows on their account. Owners and tenants are tied to a flat. At least one active committee member must remain. To create a new login, use Add user.</p>
         {msg && <p className="sub" style={{ marginTop: 10 }}>{msg}</p>}
 
         {people.map(u => (
