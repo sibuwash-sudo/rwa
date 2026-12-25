@@ -151,6 +151,15 @@ export default function App({ me, onLogout }) {
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
             ))}
           </nav>
+          <div className="account" aria-label="Your account">
+            <span className="avatar" aria-hidden="true">{(user.name || "?").trim().charAt(0).toUpperCase()}</span>
+            <div className="account-text">
+              <div className="account-name">{user.name} <VerifyBadge compact verified={user.verified} /></div>
+              <div className="account-role">{user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}</div>
+            </div>
+            <button type="button" className="account-btn" onClick={() => { setPwOpen(o => !o); setPwMsg(""); }}>Password</button>
+            <button type="button" className="account-btn" onClick={onLogout}>Sign out</button>
+          </div>
         </div>
       </header>
 
@@ -170,14 +179,8 @@ export default function App({ me, onLogout }) {
           </div>
         </section>
 
-        <div className="session-bar">
-          <span>Signed in as <b>{user.name}</b> · {user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}{" "}
-            <VerifyBadge verified={user.verified} /></span>
-          <span className="session-actions">
-            <button type="button" className="btn small secondary" onClick={() => { setPwOpen(o => !o); setPwMsg(""); }}>Change password</button>
-            <button type="button" className="btn small secondary" onClick={onLogout}>Sign out</button>
-          </span>
-          {pwOpen && (
+        {pwOpen && (
+          <div className="session-pw-wrap">
             <form className="session-pw" onSubmit={async e => {
               e.preventDefault(); setPwMsg("");
               try { await api.auth.changePassword(pwForm); setPwForm({ current: "", new: "" }); setPwMsg("Password changed. Other devices are signed out."); }
@@ -188,8 +191,8 @@ export default function App({ me, onLogout }) {
               <button className="btn small" type="submit">Save password</button>
               {pwMsg && <span className="meta">{pwMsg}</span>}
             </form>
-          )}
-        </div>
+          </div>
+        )}
 
         {error && <div className="error">⚠️ {error}</div>}
         {loading && <div className="empty">Loading RWA Sewa…</div>}
