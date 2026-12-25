@@ -296,47 +296,47 @@ test("Google sign-in is public and refuses a callback without the matching state
   assert.equal((await j.go("POST", "/api/auth/google/complete", { name: "x", role: "owner", flat: "A-1" })).status, 401);
 });
 
-test("a new Google person chooses a role, waits as pending, and sees no resident data until approved", async () => {
+test("a new Google person signs up with name and mobile, is let in as an unverified member, and sees only notices and services", async () => {
   const j = jar();
   const r = await googleSignIn(j, "new-person");
   assert.equal(r.location, "/login?step=complete", "new people go to the sign-up step");
   const form = await j.go("GET", "/api/auth/google/pending");
   assert.equal(form.data.email, "new.person@gmail.com");
-  assert.ok(!form.data.roles.includes("rwa_admin"), "committee role is never self-selected");
-  assert.equal((await j.go("POST", "/api/auth/google/complete", { name: "Neha", role: "rwa_admin" })).status, 400);
-  assert.equal((await j.go("POST", "/api/auth/google/complete", { name: "Neha", role: "owner" })).status, 400, "owners need a flat");
-  const done = await j.go("POST", "/api/auth/google/complete", { name: "Neha Gupta", role: "owner", flat: "a-201", phone: "9876500001" });
+  assert.equal((await j.go("POST", "/api/auth/google/complete", { name: "Neha Gupta", phone: "123" })).status, 400, "mobile must have 10 digits");
+  const done = await j.go("POST", "/api/auth/google/complete", { name: "Neha Gupta", phone: "9876500001", flat: "a-201" });
   assert.equal(done.status, 201);
-  assert.equal(done.data.user.role, "pending");
-  assert.equal(done.data.user.roleLabel, "Awaiting approval");
-  assert.equal(done.data.user.requestedRole, "owner");
-  assert.deepEqual(done.data.permissions, []);
+  assert.equal(done.data.user.role, "visitor");
+  assert.equal(done.data.user.verified, false);
+  assert.equal(done.data.user.roleLabel, "Registered member (not verified)");
+  assert.ok(done.data.permissions.includes("notices.read"));
+  assert.ok(!done.data.permissions.includes("complaints.read.own"));
   assert.equal(done.data.user.passwordHash, undefined);
-  // Signed in, but nothing else is open.
-  assert.equal((await j.go("GET", "/api/auth/me")).data.user.role, "pending");
-  for (const url of ["/api/complaints", "/api/dues", "/api/visitors", "/api/flats", "/api/users", "/api/notices"]) {
-    assert.equal((await j.go("GET", url)).status, 403, `${url} must be closed to pending users`);
+  assert.equal((await j.go("GET", "/api/auth/me")).data.user.role, "visitor");
+  for (const url of ["/api/complaints", "/api/dues", "/api/visitors", "/api/flats", "/api/users", "/api/meters"]) {
+    assert.equal((await j.go("GET", url)).status, 403, `${url} must be closed to unverified members`);
   }
+  assert.equal((await j.go("GET", "/api/notices")).status, 200);
+  assert.equal((await j.go("GET", "/api/services")).status, 200);
   assert.equal((await j.go("GET", "/api/stats")).status, 200, "public aggregate stats still open");
-  // The sign-up cookie is single-use.
-  assert.equal((await j.go("GET", "/api/auth/google/pending")).status, 401);
+  assert.equal((await j.go("GET", "/api/auth/google/pending")).status, 401, "sign-up cookie is single-use");
 });
 
-test("the committee approves a pending Google user; their role then applies at once", async () => {
+test("the committee verifies a member (badge) and can assign a role; the change applies at once", async () => {
   const committee = await login(...USERS.committee);
   const list = await committee.req("GET", "/api/users");
-  const pending = list.data.find(u => u.email === "new.person@gmail.com");
-  assert.ok(pending, "pending user is listed for approval");
-  assert.equal(pending.requestedRole, "owner");
-  const approved = await committee.req("PATCH", `/api/users/${pending.id}`, { role: "owner", flat: "A-201" });
-  assert.equal(approved.status, 200);
+  const member = list.data.find(u => u.email === "new.person@gmail.com");
+  assert.ok(member, "new member is listed");
+  assert.equal(member.verified, false);
+  assert.equal((await committee.req("PATCH", `/api/users/${member.id}`, { verified: true })).data.verified, true);
   const j = jar();
-  const r = await googleSignIn(j, "new-person");
-  assert.equal(r.location, "/app", "a known Google account goes straight to the dashboard");
+  assert.equal((await googleSignIn(j, "new-person")).location, "/app", "a known Google account goes straight to the dashboard");
+  assert.equal((await j.go("GET", "/api/auth/me")).data.user.verified, true);
+  assert.equal((await committee.req("PATCH", `/api/users/${member.id}`, { role: "owner", flat: "A-201" })).status, 200);
   const me = await j.go("GET", "/api/auth/me");
   assert.equal(me.data.user.role, "owner");
   assert.equal(me.data.user.flat, "A-201");
   assert.equal((await j.go("GET", "/api/complaints")).status, 200);
+  assert.equal((await committee.req("PATCH", `/api/users/${member.id}`, { verified: false })).data.verified, false);
 });
 
 test("a Google email that matches an existing account signs in to that account", async () => {

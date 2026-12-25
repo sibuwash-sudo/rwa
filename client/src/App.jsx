@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles from "./UsersRoles.jsx";
 import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
+import { VerifyBadge } from "./VerifyBadge.jsx";
 
 const TABS = ["Dashboard", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
@@ -27,6 +28,7 @@ const pillClass = (v) =>
   : v === "High" || v === "Overdue" ? "pill high"
   : v === "Medium" || (typeof v === "string" && v.startsWith("Vacant")) ? "pill med" : "pill";
 const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
+
 // Masked contacts (founder decision): only the last 2 digits are ever visible.
 const maskPhone = (p) => {
   if (!p) return "—";
@@ -167,7 +169,8 @@ export default function App({ me, onLogout }) {
         </section>
 
         <div className="session-bar">
-          <span>Signed in as <b>{user.name}</b> · {user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}</span>
+          <span>Signed in as <b>{user.name}</b> · {user.roleLabel}{user.flat && user.flat !== "-" ? ` · Flat ${user.flat}` : ""}{" "}
+            <VerifyBadge verified={user.verified} /></span>
           <span className="session-actions">
             <button type="button" className="btn small secondary" onClick={() => { setPwOpen(o => !o); setPwMsg(""); }}>Change password</button>
             <button type="button" className="btn small secondary" onClick={onLogout}>Sign out</button>

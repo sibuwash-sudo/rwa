@@ -219,21 +219,20 @@ app.get("/api/auth/google/callback", wrap(async (req, res) => {
 app.get("/api/auth/google/pending", wrap(async (req, res) => {
   const d = A.readData(cookieJar(req)[G.SIGNUP_COOKIE]);
   if (!d || d.t !== "signup") return res.status(401).json({ error: "Start with Continue with Google." });
-  res.json({ name: d.name || "", email: d.email, roles: G.SIGNUP_ROLES });
+  res.json({ name: d.name || "", email: d.email });
 }));
 
-// Creates the pending account. The person can sign in, but has no permissions until the committee approves.
+// Creates a registered member (role "visitor", not verified) and signs them in straight away.
+// The committee can verify them later (badge) and assign a role. No role is asked at sign-up.
 app.post("/api/auth/google/complete", wrap(async (req, res) => {
   const clear = G.clearHeader(G.SIGNUP_COOKIE, req);
   const d = A.readData(cookieJar(req)[G.SIGNUP_COOKIE]);
   if (!d || d.t !== "signup") return res.status(401).json({ error: "Start with Continue with Google." });
   const name = String(req.body?.name || d.name || "").trim().slice(0, 80);
-  const role = String(req.body?.role || "");
   const flat = String(req.body?.flat || "").trim().toUpperCase().slice(0, 20);
   const phone = String(req.body?.phone || "").trim().slice(0, 20);
   if (!name) return res.status(400).json({ error: "Enter your full name." });
-  if (!G.SIGNUP_ROLES.includes(role)) return res.status(400).json({ error: "Choose a role." });
-  if ((role === "owner" || role === "tenant") && !flat) return res.status(400).json({ error: "Owners and tenants enter their flat number." });
+  if (phone.replace(/\D/g, "").length < 10) return res.status(400).json({ error: "Enter a 10-digit mobile number." });
 
   const db = await loadDB(); db.users ||= [];
   if (db.users.some(u => u.googleSub === d.sub || (u.email || "").toLowerCase() === d.email)) {
@@ -242,12 +241,12 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   }
   const item = {
     id: uid("u"), name, username: d.email, email: d.email, googleSub: d.sub,
-    role: "pending", requestedRole: role, flat: (role === "owner" || role === "tenant") ? flat : "-",
+    role: "visitor", verified: false, flat: flat || "-",
     phone, active: true, sessionVersion: 0, requestedAt: new Date().toISOString(),
   };
   db.users.push(item); await saveDB(db);
   res.setHeader("Set-Cookie", [clear, A.sessionCookie(A.signToken(item.id, 0))]);
-  res.status(201).json({ user: A.publicUser(item), permissions: [] });
+  res.status(201).json({ user: A.publicUser(item), permissions: A.permissionsFor(item.role) });
 }));
 
 // ---------- users (RWA office manages logins and roles) ----------
@@ -276,6 +275,7 @@ app.patch("/api/users/:id", need("users.manage"), wrap(async (req, res) => {
   const item = (db.users || []).find(u => u.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   const next = { ...item, ...body(req, ["name", "role", "flat", "active"]) };
+  if (req.body.verified !== undefined) next.verified = req.body.verified === true;
   if (req.body.email !== undefined) {
     const email = String(req.body.email || "").trim().toLowerCase();
     if (email && (db.users || []).some(u => u.id !== item.id && (u.email || "").toLowerCase() === email)) return res.status(409).json({ error: "That email is already linked to an account." });

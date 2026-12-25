@@ -50,6 +50,14 @@ const ROLES = {
   },
 };
 
+// Everyone who signs up with Google starts here. No permission to see resident data.
+ROLES.visitor = {
+  label: "Registered member (not verified)", status: "live",
+  who: "Signed up with Google. Can read notices and the service directory. The RWA office can verify you.",
+  can: ["Read the notice board", "Read the service directory"],
+  cannot: ["See flats, dues, complaints, visitors or meters", "Change any record"],
+};
+
 const UPCOMING_ROLES = [
   { id: "flat_manager", label: "Flat manager", status: "next", who: "Manages several flats for owners. Coming later." },
   { id: "property_dealer", label: "Property dealer", status: "next", who: "Lists flats for rent or sale. Coming later." },
@@ -61,9 +69,9 @@ const LIVE_ROLE_IDS = Object.keys(ROLES);
 // "*.provider" = records for the provider's own listing. Route code applies the scope.
 const PERMS = {
   "society.view":        ["rwa_admin", "owner", "tenant", "service_provider", "gig_worker"],
-  "notices.read":        ["rwa_admin", "owner", "tenant", "service_provider", "gig_worker"],
+  "notices.read":        ["rwa_admin", "owner", "tenant", "service_provider", "gig_worker", "visitor"],
   "notices.manage":      ["rwa_admin"],
-  "services.read":       ["rwa_admin", "owner", "tenant", "service_provider", "gig_worker"],
+  "services.read":       ["rwa_admin", "owner", "tenant", "service_provider", "gig_worker", "visitor"],
   "services.create":     ["rwa_admin", "service_provider"],
   "complaints.read.all": ["rwa_admin"],
   "complaints.read.own": ["owner", "tenant"],
@@ -196,14 +204,13 @@ function clearCookie() {
 }
 
 // Public view of a user: never includes passwordHash.
-// A Google sign-up waits in role "pending" (no permissions) until the committee assigns a role.
+// `verified` is set only by the RWA committee (users.manage). It is shown as a badge.
 function publicUser(u) {
-  const pending = u.role === "pending";
   return {
     id: u.id, name: u.name, username: u.username, role: u.role,
-    roleLabel: pending ? "Awaiting approval" : (ROLES[u.role]?.label || u.role),
+    roleLabel: ROLES[u.role]?.label || u.role,
     flat: u.flat || "-", active: u.active !== false,
-    email: u.email || "", requestedRole: u.requestedRole || null,
+    email: u.email || "", verified: u.verified === true,
   };
 }
 

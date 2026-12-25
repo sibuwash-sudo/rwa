@@ -4,6 +4,7 @@ import { FAQS } from "./siteContent.js";
 
 const FEATURES = [
   { icon: "🧾", title: "Dues ledger & numbered receipts", text: "Record each flat's monthly dues, mark them paid and issue a receipt (RS-2026-…) you can print or save as PDF.", badge: "live" },
+  { icon: "✅", title: "Verified member badges", text: "Anyone can sign up with Google. The RWA office verifies members, and a ✓ Verified badge shows who has been checked.", badge: "live" },
   { icon: "🔐", title: "Sign-in with role-based access", text: "Committee, owners, tenants, service providers and guards each sign in and see only their part: owners see their own flat's dues, providers see their own bookings, guards see their own check-ins.", badge: "live" },
   { icon: "🔔", title: "Reminder list & ready message", text: "Pending and overdue flats appear as your reminder list, with a short message you can copy and send.", badge: "live" },
   { icon: "🏢", title: "Flat registry & vacancies", text: "Owners, tenants, parking passes, and all three vacancy states: handed over but empty, booked but not handed over, and lapsed or returned.", badge: "live" },
