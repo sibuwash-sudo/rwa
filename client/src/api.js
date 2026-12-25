@@ -51,6 +51,7 @@ export const api = {
   secretary: () => req("/api/roles/secretary"),
   saveSecretary: (permissions) => req("/api/roles/secretary", { method: "PUT", body: JSON.stringify({ permissions }) }),
   stats: () => req("/api/stats"),
+  overview: () => req("/api/overview"),
   complaints: () => req("/api/complaints"),
   createComplaint: (b) => req("/api/complaints", { method: "POST", body: JSON.stringify(b) }),
   updateComplaint: (id, b) => req(`/api/complaints/${id}`, { method: "PATCH", body: JSON.stringify(b) }),

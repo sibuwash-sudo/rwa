@@ -262,6 +262,63 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   res.status(201).json({ user: A.publicUser(item), permissions: A.permissionsFor(item.role, db.secretaryPerms) });
 }));
 
+// ---------- top official dashboard (super admin only) ----------
+// Achieved goals and work still to be done. Counts come from the same data the rest of the app uses,
+// so it follows demo or real mode. The screen polls this every few seconds for a live view.
+const ROLE_COUNT_KEYS = { owner: "owners", tenant: "tenants", service_provider: "serviceProviders", gig_worker: "guardsAndGigWorkers", rwa_admin: "committee", secretary: "secretaries", visitor: "registeredNotVerified", super_admin: "superAdmins" };
+app.get("/api/overview", need("dashboard.overview"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const users = db.users || [];
+  const byRole = {};
+  for (const id of Object.keys(ROLE_COUNT_KEYS)) byRole[ROLE_COUNT_KEYS[id]] = 0;
+  for (const u of users) { const k = ROLE_COUNT_KEYS[u.role]; if (k) byRole[k]++; }
+  const dues = db.dues || [];
+  const unpaid = dues.filter(d => d.status !== "Paid");
+  const payments = db.payments || [];
+  const now = new Date();
+  const monthPrefix = now.toISOString().slice(0, 7);
+  const monthSum = payments.filter(p => String(p.paidOn || "").startsWith(monthPrefix)).reduce((s, p) => s + Number(p.amount || 0), 0);
+  const complaints = db.complaints || [];
+  const openComplaints = complaints.filter(c => c.status !== "Resolved");
+  // Top gig workers: best rating, then most jobs.
+  const topProviders = [...(db.services || [])]
+    .sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || (Number(b.jobs) || 0) - (Number(a.jobs) || 0))
+    .slice(0, 3).map(s => ({ name: s.name, trade: s.trade, rating: Number(s.rating) || 0, jobs: Number(s.jobs) || 0 }));
+  // Top guards: most duty check-ins.
+  const checkinCounts = {};
+  for (const c of db.dutyCheckins || []) checkinCounts[c.staff] = (checkinCounts[c.staff] || 0) + 1;
+  const topGuards = Object.entries(checkinCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, checkins]) => ({ name, checkins }));
+  // Top flats: most dues paid in full this month is not tracked yet, so list flats with the most paid dues.
+  const paidByFlat = {};
+  for (const d of dues) if (d.status === "Paid") paidByFlat[d.flat] = (paidByFlat[d.flat] || 0) + 1;
+  const topFlats = Object.entries(paidByFlat).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([flat, paid]) => ({ flat, paidDues: paid }));
+  const flats = db.flats || [];
+  res.json({
+    generatedAt: now.toISOString(),
+    achieved: {
+      societies: (db.societies || []).length,
+      chairpersons: (db.societies || []).reduce((s, x) => s + ((x.chairpersons || []).length), 0),
+      users: users.length,
+      ...byRole,
+      flats: flats.length,
+      occupiedFlats: flats.filter(f => f.occupantType && f.occupantType !== "Vacant").length,
+      guardsOnRoster: (db.roster || []).length,
+      fundsCollected: payments.reduce((s, p) => s + Number(p.amount || 0), 0),
+      fundsThisMonth: monthSum,
+      duesPaidInFull: dues.filter(d => d.status === "Paid").length,
+    },
+    pending: {
+      pendingDues: unpaid.length,
+      pendingDuesAmount: unpaid.reduce((s, d) => s + dueRemaining(db, d), 0),
+      pendingComplaints: openComplaints.length,
+      highPriorityComplaints: openComplaints.filter(c => c.priority === "High").length,
+      pendingVerifications: users.filter(u => u.role === "visitor" && !u.verified).length,
+      disabledAccounts: users.filter(u => u.active === false).length,
+    },
+    topPerformers: { gigWorkers: topProviders, guards: topGuards, flats: topFlats },
+  });
+}));
+
 // ---------- societies and chairpersons (super admin only) ----------
 const CHAIR_TITLES = ["Chairman", "President", "Secretary", "Treasurer", "Member"];
 const digits = (v) => String(v || "").replace(/\D/g, "");

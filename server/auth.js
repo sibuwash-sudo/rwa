@@ -120,10 +120,12 @@ const PERMS = {
   "meters.manage":       ["rwa_admin"],
   "users.manage":        ["rwa_admin"],
   "roles.manage":        ["super_admin"], // choose Secretary permissions; super admin only
+  "dashboard.overview":  ["super_admin"], // top official dashboard (achieved goals, work to be done); super admin only
   "societies.manage":    ["super_admin"], // list and add societies and their chairpersons; super admin only
 };
 // Permissions a super admin may give to the Secretary role (roles.manage is never given away).
-const SECRETARY_GRANTABLE = Object.keys(PERMS).filter(p => p !== "roles.manage");
+const SECRETARY_NEVER = ["roles.manage", "dashboard.overview", "societies.manage"]; // super admin only
+const SECRETARY_GRANTABLE = Object.keys(PERMS).filter(p => !SECRETARY_NEVER.includes(p));
 
 // Effective permissions for a role. Super admin: all. Secretary: the list the super admin chose.
 function effectivePerms(role, secretaryPerms) {

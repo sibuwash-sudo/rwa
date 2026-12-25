@@ -195,3 +195,13 @@ body { -webkit-font-smoothing: antialiased; background: #f5f8f7; }
   .topbar .nav button { padding: 14px 10px 12px; font-size: 13px; }
   .account-menu { width: 270px; }
 }
+
+/* Top official dashboard (super admin) */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 10px; }
+.stat-card { border: 1px solid #e3e8ef; border-radius: 12px; padding: 14px; background: #fff; }
+.stat-card.good { border-color: #b7e4c7; background: #f1fbf4; }
+.stat-card.warn { border-color: #f5d28a; background: #fff9ec; }
+.stat-value { font-size: 1.6rem; font-weight: 700; color: #1d2b3a; }
+.stat-label { font-weight: 600; margin-top: 2px; }
+.stat-sub { font-size: .82rem; color: #667085; margin-top: 4px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
