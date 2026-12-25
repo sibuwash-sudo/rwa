@@ -38,7 +38,12 @@ const GROUPS = [
   ] },
 ];
 
+import { useState } from "react";
+
 export default function SideNav({ tabs, tab, target, go, can, badges = {}, actions = {} }) {
+  // Each heading opens and closes like a tree branch. Groups start open; a group can be closed.
+  const [closed, setClosed] = useState({});
+  const toggle = (h) => setClosed(c => ({ ...c, [h]: !c[h] }));
   const visible = (item) => {
     if (item.tab && !tabs.includes(item.tab)) return false;
     return !item.needs || can(item.needs);
@@ -62,7 +67,11 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
         if (items.length === 0) return null;
         return (
           <div className="side-group" key={g.heading}>
-            <div className="side-heading">{g.heading}</div>
+            <button type="button" className="side-heading" aria-expanded={!closed[g.heading]} onClick={() => toggle(g.heading)}>
+              <span>{g.heading}</span>
+              <span className={`side-chev${closed[g.heading] ? " shut" : ""}`} aria-hidden="true">▾</span>
+            </button>
+            {!closed[g.heading] && <div className="side-items">
             {items.map(item => {
               const key = `${g.heading}-${item.label}`;
               if (item.href) return <a key={key} className="side-item" href={item.href}>{body(item)}</a>;
@@ -77,6 +86,7 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
                 </button>
               );
             })}
+            </div>}
           </div>
         );
       })}
