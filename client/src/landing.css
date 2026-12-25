@@ -186,3 +186,7 @@ a.logo{color:var(--ink);text-decoration:none}
 .view-as select, .view-as input { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font: inherit; font-size: 12px; background: #fff; }
 .view-as .view-flat { width: 110px; }
 .view-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fef3c7; border: 1px solid #d97706; color: #78350f; padding: 8px 12px; border-radius: 10px; margin: 10px 0; font-size: 14px; }
+
+/* Coming soon and demo. */
+.soon-tag { display: inline-block; font-size: 12px; font-weight: 700; background: #e0e7ff; color: #3730a3; border-radius: 999px; padding: 2px 9px; vertical-align: middle; margin-left: 6px; }
+.demo-banner { background: #ede9fe; border-color: #7c3aed; color: #4c1d95; }

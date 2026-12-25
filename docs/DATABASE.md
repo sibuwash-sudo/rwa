@@ -120,6 +120,14 @@ The Phase 1 steps 2–4 tables (fee schedules, receipts as their own table, owne
 - Only a super admin can list, add or edit societies (`societies.manage`).
 - Not yet done: records (flats, dues, complaints, users) are still in one society. Each society needs its own records before its figures can be shown separately.
 
+## Real data and demo data
+
+- The stored document has the real records at the top level and the demo set under `demo`. The first start after this change moves all existing records into `demo` and starts the real set empty.
+- Sample logins (committee, owner, tenant, provider, guard) exist only in the demo set. They cannot sign in to real data.
+- Real accounts: those with an email or a Google link. Super admin is created as before.
+- Demo mode: a request with `X-Data-Mode: demo` runs against the demo set. Only RWA committee and super admin can use it, and the server checks the real account. Demo writes stay in the demo set.
+- Set `RWA_DEMO_SPLIT=0` to skip the split (used by tests).
+
 ## Local testing
 
 ```bash

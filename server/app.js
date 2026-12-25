@@ -11,7 +11,7 @@ const express = require("express");
 const cors = require("cors");
 const fs = require("fs");
 const path = require("path");
-const { loadDB, saveDB, uid, dbStatus } = require("./db");
+const { loadDB, saveDB, uid, dbStatus, runInMode } = require("./db");
 const A = require("./auth");
 const G = require("./google");
 
@@ -84,6 +84,10 @@ const requireUser = (req, res, next) => wrap(async () => {
   const user = await currentUser(req);
   if (!user) return res.status(401).json({ error: "Please sign in." });
   req.user = user;
+  // Demo data: only for the RWA committee and the super admin, and only when they ask for it (X-Data-Mode: demo).
+  // Demo records are fake. Real and demo data never mix, so a presentation cannot change real records.
+  const canDemo = ["rwa_admin", "super_admin"].includes(user.realRole || user.role);
+  if (canDemo && req.headers["x-data-mode"] === "demo") return runInMode("demo", () => next());
   next();
 })(req, res);
 // Route-level permission check. Pass any of the listed permissions.

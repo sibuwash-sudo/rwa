@@ -6,6 +6,8 @@ const fs = require("fs");
 const path = require("path");
 
 process.env.AUTH_SECRET = "test-secret-test-secret-test-secret-0123456789";
+// Tests use the sample accounts as real accounts, so the one-time real/demo split is off here (tested separately).
+process.env.RWA_DEMO_SPLIT = "0";
 delete process.env.SUPABASE_URL;
 const DB_FILE = path.join(__dirname, "..", "data", "db.json");
 try { fs.unlinkSync(DB_FILE); } catch { /* none */ }
@@ -53,6 +55,7 @@ after(() => { server.close(); tokenServer.close(); try { fs.unlinkSync(DB_FILE);
 function client() {
   let cookie = "";
   return {
+    cookieHeader() { return cookie; },
     async req(method, url, json) {
       const res = await fetch(base + url, {
         method,
@@ -512,4 +515,44 @@ test("super admin can view as another role: limited to that role's permissions, 
   assert.equal((await as("GET", "/api/societies", "", "")).status, 200, "no header: super admin as usual");
   assert.equal((await as("GET", "/api/auth/me", "super_admin", "")).data.user.viewingAs, false);
   assert.equal((await as("GET", "/api/auth/me", "hacker", "")).data.user.role, "super_admin", "unknown role ignored");
+});
+
+test("real and demo data: split keeps sample records as demo, real set empty, sample logins removed from real", () => {
+  const db = require("../db");
+  const root = {
+    society: { id: "soc-1", name: "Green Valley Heights", flats: 320, towers: 4 },
+    users: [{ id: "u1", username: "committee", passwordHash: "x" }, { id: "u2", email: "founder@example.com", role: "super_admin" }],
+    complaints: [{ id: "c1" }], dues: [{ id: "d1" }], notices: [{ id: "n1" }], societies: [{ id: "soc-1" }],
+    secretaryPerms: ["notices.read"],
+  };
+  assert.equal(db.splitDemo(root), true);
+  assert.equal(db.splitDemo(root), false, "idempotent");
+  assert.equal(root.demo.complaints.length, 1, "sample complaints kept as demo");
+  assert.equal(root.complaints.length, 0, "real complaints start empty");
+  assert.equal(root.dues.length, 0);
+  assert.deepEqual(root.users.map(u => u.id), ["u2"], "sample logins are not real accounts");
+  assert.equal(root.society.name, "");
+  assert.deepEqual(root.secretaryPerms, ["notices.read"], "permission settings stay");
+  assert.equal(db.currentMode(), "real");
+  db.runInMode("demo", () => assert.equal(db.currentMode(), "demo"));
+});
+
+test("demo mode: only committee or super admin; records created in demo never appear in real data", async () => {
+  const committee = await login(...USERS.committee);
+  const owner = await login(...USERS.owner);
+  const demoHeader = { "X-Data-Mode": "demo" };
+  const asDemo = async (client, method, url, json) => {
+    const headers = { "Content-Type": "application/json", ...demoHeader };
+    const r = await fetch(base + url, { method, headers: { ...headers, Cookie: client.cookieHeader() }, body: json ? JSON.stringify(json) : undefined });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  };
+  const created = await asDemo(committee, "POST", "/api/notices", { title: "Demo only notice", body: "Presentation" });
+  assert.equal(created.status, 201);
+  const demoList = await asDemo(committee, "GET", "/api/notices");
+  assert.ok(demoList.data.some(n => n.title === "Demo only notice"), "visible in demo");
+  const realList = await committee.req("GET", "/api/notices");
+  assert.ok(!realList.data.some(n => n.title === "Demo only notice"), "not in real data");
+  const ownerTry = await asDemo(owner, "GET", "/api/notices");
+  assert.equal(ownerTry.status, 200);
+  assert.ok(!ownerTry.data.some(n => n.title === "Demo only notice"), "owner asking for demo gets real data");
 });
