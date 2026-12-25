@@ -113,8 +113,8 @@ export default function SocietyRequests({ me, onError }) {
       <div className="card" id="request-details">
         <h2>Request changes to society details</h2>
         <p className="sub">Change what is wrong, for example the society name or a member detail. Only changed fields are sent.</p>
-        <form className="form" onSubmit={submitDetails}>
-          <div className="row">
+        <form className="form-stack" onSubmit={submitDetails}>
+          <div className="field-grid">
             {DETAIL_FIELDS.map(([k, label]) => (
               <label key={k} className={k === "notes" ? "wide" : ""}>{label}
                 {k === "notes"
@@ -122,8 +122,8 @@ export default function SocietyRequests({ me, onError }) {
                   : <input value={detail[k] ?? ""} onChange={e => setDetail({ ...detail, [k]: e.target.value })} />}
               </label>
             ))}
+            <label className="wide">Why this change? (shown to the super admin)<input value={detailReason} onChange={e => setDetailReason(e.target.value)} /></label>
           </div>
-          <label className="wide">Why this change? (shown to the super admin)<input value={detailReason} onChange={e => setDetailReason(e.target.value)} /></label>
           <div><button className="btn" type="submit">Send request</button></div>
         </form>
       </div>
@@ -149,8 +149,8 @@ export default function SocietyRequests({ me, onError }) {
         ))}
 
         <h3 style={{ marginTop: 18 }}>Add a newly elected representative</h3>
-        <form className="form" onSubmit={submitNewRep}>
-          <div className="row">
+        <form className="form-stack" onSubmit={submitNewRep}>
+          <div className="field-grid">
             <label>Post<select value={newRep.title} onChange={e => setNewRep({ ...newRep, title: e.target.value })}>{TITLES.map(t => <option key={t}>{t}</option>)}</select></label>
             <label>Name *<input required value={newRep.name} onChange={e => setNewRep({ ...newRep, name: e.target.value })} /></label>
             <label>Mobile (10 digits)<input inputMode="numeric" value={newRep.phone} onChange={e => setNewRep({ ...newRep, phone: e.target.value })} /></label>
@@ -158,8 +158,8 @@ export default function SocietyRequests({ me, onError }) {
             <label>Tenure starts *<input type="date" required value={newRep.tenureStart} onChange={e => setNewRep({ ...newRep, tenureStart: e.target.value })} /></label>
             <label>Tenure ends (if known)<input type="date" value={newRep.tenureEnd} onChange={e => setNewRep({ ...newRep, tenureEnd: e.target.value })} /></label>
             <label>Their login username (gives committee access)<input value={newRep.username} onChange={e => setNewRep({ ...newRep, username: e.target.value })} placeholder="They must sign up first" /></label>
+            <label className="wide">Notes for the super admin<input value={newRepReason} onChange={e => setNewRepReason(e.target.value)} /></label>
           </div>
-          <label className="wide">Notes for the super admin<input value={newRepReason} onChange={e => setNewRepReason(e.target.value)} /></label>
           <div><button className="btn" type="submit">Send request</button></div>
         </form>
       </div>
