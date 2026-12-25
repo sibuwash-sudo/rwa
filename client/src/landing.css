@@ -180,3 +180,9 @@ a.logo{color:var(--ink);text-decoration:none}
 .table-wrap table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table-wrap th, .table-wrap td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .table-wrap th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+
+/* Super admin: view-as picker and banner. */
+.view-as { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.view-as select, .view-as input { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font: inherit; font-size: 12px; background: #fff; }
+.view-as .view-flat { width: 110px; }
+.view-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fef3c7; border: 1px solid #d97706; color: #78350f; padding: 8px 12px; border-radius: 10px; margin: 10px 0; font-size: 14px; }

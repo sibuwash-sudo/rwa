@@ -68,8 +68,16 @@ async function currentUser(req) {
   const user = (db.users || []).find(u => u.id === data.uid);
   if (!user || user.active === false) return null;
   if ((data.v || 0) !== (user.sessionVersion || 0)) return null; // revoked by logout or password change
+  // Super admin may "view as" another role (headers X-View-Role, X-View-Flat). The identity stays the same;
+  // the role and flat change for this request only, so the screen and the server both show what that role sees.
+  const viewRole = req.headers["x-view-role"];
+  if (user.role === "super_admin" && viewRole && viewRole !== "super_admin" && A.LIVE_ROLE_IDS.includes(String(viewRole))) {
+    const viewFlat = String(req.headers["x-view-flat"] || "-").slice(0, 20);
+    const role = String(viewRole);
+    return { ...user, realRole: "super_admin", role, flat: viewFlat, viewingAs: true, perms: A.effectivePerms(role, db.secretaryPerms) };
+  }
   // A copy with this request's permissions (Secretary permissions come from the database, so changes apply at once).
-  return { ...user, perms: A.effectivePerms(user.role, db.secretaryPerms) };
+  return { ...user, realRole: user.role, perms: A.effectivePerms(user.role, db.secretaryPerms) };
 }
 const requireUser = (req, res, next) => wrap(async () => {
   if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
@@ -126,7 +134,7 @@ app.get("/api/auth/me", wrap(async (req, res) => {
   if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
   const user = await currentUser(req);
   if (!user) return res.status(401).json({ error: "Please sign in." });
-  res.json({ user: A.publicUser(user), permissions: user.perms });
+  res.json({ user: { ...A.publicUser(user), realRole: user.realRole, viewingAs: user.viewingAs === true }, permissions: user.perms });
 }));
 
 app.post("/api/auth/login", wrap(async (req, res) => {
