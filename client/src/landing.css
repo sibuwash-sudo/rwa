@@ -154,3 +154,8 @@ a.logo{color:var(--ink);text-decoration:none}
   .lp-top-in { flex-wrap: wrap; }
   .lp-top-in .lp-nav { order: 3; width: 100%; margin-left: 0; overflow-x: auto; gap: 14px; }
 }
+
+/* Super admin: secretary permission checkboxes. */
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; margin-top: 10px; }
+.perm-item { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.perm-item code { font-size: 13px; }

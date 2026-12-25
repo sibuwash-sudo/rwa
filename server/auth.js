@@ -58,6 +58,21 @@ ROLES.visitor = {
   cannot: ["See flats, dues, complaints, visitors or meters", "Change any record"],
 };
 
+// Super admin: the top official across all societies. Has every permission. Only a super admin can grant it.
+ROLES.super_admin = {
+  label: "Super admin (top official)", status: "live",
+  who: "The top official who can see every society and set what a secretary may do.",
+  can: ["Everything an RWA committee member can do", "Choose which permissions the Secretary role has", "Make or remove super admins"],
+  cannot: [],
+};
+// Secretary: the committee's secretary. Its permissions are chosen by the super admin (stored in the database).
+ROLES.secretary = {
+  label: "Secretary (permissions set by super admin)", status: "live",
+  who: "The RWA secretary. The super admin decides exactly what this role can do.",
+  can: ["Only the permissions the super admin has ticked for the Secretary role"],
+  cannot: ["Anything the super admin has not ticked"],
+};
+
 const UPCOMING_ROLES = [
   { id: "flat_manager", label: "Flat manager", status: "next", who: "Manages several flats for owners. Coming later." },
   { id: "property_dealer", label: "Property dealer", status: "next", who: "Lists flats for rent or sale. Coming later." },
@@ -104,13 +119,28 @@ const PERMS = {
   "meters.recharge.own": ["owner", "tenant"],
   "meters.manage":       ["rwa_admin"],
   "users.manage":        ["rwa_admin"],
+  "roles.manage":        ["super_admin"], // choose Secretary permissions; super admin only
 };
+// Permissions a super admin may give to the Secretary role (roles.manage is never given away).
+const SECRETARY_GRANTABLE = Object.keys(PERMS).filter(p => p !== "roles.manage");
 
-function permissionsFor(role) {
+// Effective permissions for a role. Super admin: all. Secretary: the list the super admin chose.
+function effectivePerms(role, secretaryPerms) {
+  if (role === "super_admin") return Object.keys(PERMS);
+  if (role === "secretary") {
+    const granted = Array.isArray(secretaryPerms) ? secretaryPerms : [];
+    return granted.filter(p => SECRETARY_GRANTABLE.includes(p));
+  }
   return Object.keys(PERMS).filter(p => PERMS[p].includes(role));
 }
+function permissionsFor(role, secretaryPerms) {
+  return effectivePerms(role, secretaryPerms);
+}
+// A user object from requireUser carries .perms (computed for the current database state).
 function can(user, perm) {
-  return !!user && PERMS[perm] !== undefined && PERMS[perm].includes(user.role);
+  if (!user || PERMS[perm] === undefined) return false;
+  if (Array.isArray(user.perms)) return user.perms.includes(perm);
+  return PERMS[perm].includes(user.role);
 }
 // True if the user has any of the given permissions.
 function canAny(user, perms) {
@@ -231,7 +261,7 @@ function clearFailures(key) { attempts.delete(key); }
 
 module.exports = {
   COOKIE, ROLES, UPCOMING_ROLES, LIVE_ROLE_IDS, PERMS,
-  permissionsFor, can, canAny,
+  permissionsFor, effectivePerms, can, canAny, SECRETARY_GRANTABLE,
   hashPassword, verifyPassword,
   authConfigured, signToken, readToken, signData, readData, parseCookies, sessionCookie, clearCookie,
   publicUser, throttleKey, isThrottled, recordFailure, clearFailures,

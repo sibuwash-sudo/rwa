@@ -106,6 +106,13 @@ reminders (id, society_id, due_id, flat, month, amount, channel, sent_on, sent_b
 
 The Phase 1 steps 2–4 tables (fee schedules, receipts as their own table, ownerships, tenancies, flat status, parking passes, vendor assignments, roster shifts, good-work updates) are still planned.
 
+## Roles, super admin and secretary
+
+- `secretaryPerms` (array of permission names): the permissions the Secretary role has. Set by the super admin through `PUT /api/roles/secretary`. Permissions in `roles.manage` can never be given to the Secretary role.
+- `superAdminSeeded` (boolean): set once when the super admin account is created or upgraded. It is never reset, so a super admin demoted later is not promoted back.
+- Users with role `super_admin` have every permission. Only a super admin can create a super admin or change one.
+- The founder account is created at first start from the list `SUPER_ADMIN_EMAILS` in `server/db.js`. Sign in with Google using that email.
+
 ## Local testing
 
 ```bash

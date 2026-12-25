@@ -5,6 +5,7 @@ import { VerifyBadge } from "./VerifyBadge.jsx";
 // Committee-only panel: manage logins and roles. The server enforces users.manage on every call.
 const ROLE_OPTIONS = [
   { id: "rwa_admin", label: "RWA committee & office" },
+  { id: "secretary", label: "Secretary (permissions set by super admin)" },
   { id: "owner", label: "Flat owner" },
   { id: "tenant", label: "Tenant" },
   { id: "service_provider", label: "Service provider" },
@@ -18,6 +19,11 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
   const [msg, setMsg] = useState("");
   const [roles, setRoles] = useState([]);
   const people = users;
+  const isSuper = me?.role === "super_admin";
+  // Super admin sees the top-official choices. Others see only the committee roles.
+  const options = isSuper
+    ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }]
+    : ROLE_OPTIONS;
   const needsFlat = form.role === "owner" || form.role === "tenant";
 
   useEffect(() => { api.auth.roles().then(d => setRoles(d.roles)).catch(() => {}); }, []);
@@ -30,6 +36,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
 
   return (
     <>
+      {isSuper && <SecretaryPermissions onError={onError} />}
       <div className="card">
         <h2>Users &amp; roles</h2>
         <p className="sub">Anyone who signs up with Google becomes a registered member, which is not verified. Verify a member after you check who they are, and the ✓ Verified badge shows on their account. Owners and tenants are tied to a flat. At least one active committee member must remain.</p>
@@ -43,7 +50,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
           <input placeholder="Full name *" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
           <input placeholder="Username * (letters, digits, . _ -)" required value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} />
           <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
-            {ROLE_OPTIONS.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+            {options.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
           {needsFlat && <input placeholder="Flat (e.g. A-103) *" required value={form.flat} onChange={e => setForm({ ...form, flat: e.target.value })} />}
           <input placeholder="Temporary password * (8+ characters)" required minLength={8} type="text" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
@@ -65,7 +72,7 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
             {u.id !== me.id && (
               <div className="actions">
                 <select value={u.role} onChange={e => run(() => api.updateUser(u.id, { role: e.target.value }), `Role updated for ${u.name}.`)}>
-                  {ROLE_OPTIONS.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+                  {options.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
                 </select>
                 <button className="btn small" onClick={() => run(() => api.updateUser(u.id, { verified: !u.verified }), `${u.name} is ${u.verified ? "no longer verified" : "now verified"}.`)}>
                   {u.verified ? "Remove verification" : "Mark verified ✓"}
@@ -97,5 +104,44 @@ export default function UsersRoles({ users, onChanged, onError, me }) {
         </div>
       </div>
     </>
+  );
+}
+
+// Super admin only: ticks which permissions the Secretary role has. The server enforces it too.
+function SecretaryPermissions({ onError }) {
+  const [data, setData] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    api.secretary().then(d => { setData(d); setPicked(d.permissions); }).catch(e => onError(e.message));
+  }, []);
+
+  if (!data) return null;
+  const toggle = (p) => setPicked(list => list.includes(p) ? list.filter(x => x !== p) : [...list, p]);
+  const save = async () => {
+    setMsg("");
+    try {
+      const d = await api.saveSecretary(picked);
+      setData(d); setPicked(d.permissions); setMsg("Secretary permissions saved. They apply at once.");
+    } catch (e) { onError(e.message); }
+  };
+
+  return (
+    <div className="card">
+      <h2>Secretary permissions</h2>
+      <p className="sub">Tick what the Secretary role may do. Anything not ticked is blocked. Only you (super admin) can change this.</p>
+      <div className="perm-grid">
+        {data.available.map(p => (
+          <label key={p} className="perm-item">
+            <input type="checkbox" checked={picked.includes(p)} onChange={() => toggle(p)} /> <code>{p}</code>
+          </label>
+        ))}
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <button type="button" className="btn small" onClick={save}>Save secretary permissions</button>
+        {msg && <span className="sub" style={{ marginLeft: 12 }}>{msg}</span>}
+      </div>
+    </div>
   );
 }

@@ -23,6 +23,8 @@ const fs = require("fs");
 const path = require("path");
 
 const DATA_DIR = path.join(__dirname, "data");
+// Accounts that become super admin (top official) once, at first start. Sign in with Google using this email.
+const SUPER_ADMIN_EMAILS = ["srsenp00@gmail.com"];
 const SEED_PATH = path.join(DATA_DIR, "seed.json");
 const TMP_PATH = path.join("/tmp", "rwa-sewa-db.json");
 let DB_PATH = path.join(DATA_DIR, "db.json");
@@ -129,7 +131,8 @@ function saveFile(db) {
 // Returns true when it changed the document, so the caller can persist the migration once.
 function ensureUsers(db) {
   // Accounts created by Google sign-in have no passwordHash but have a googleSub: they are kept.
-  const isLegacy = (u) => !u.passwordHash && !u.googleSub;
+  // Accounts with an email (e.g. the pre-created super admin) are kept too.
+  const isLegacy = (u) => !u.passwordHash && !u.googleSub && !u.email;
   // Sign-ups from the approval-queue version wait as "pending"; they are now registered members.
   let changed = false;
   for (const u of (Array.isArray(db.users) ? db.users : [])) {
@@ -137,7 +140,7 @@ function ensureUsers(db) {
   }
   if (!Array.isArray(db.users) || db.users.some(isLegacy)) {
     const seed = seedDB();
-    const googleUsers = (Array.isArray(db.users) ? db.users : []).filter(u => u.googleSub);
+    const googleUsers = (Array.isArray(db.users) ? db.users : []).filter(u => u.googleSub || u.email);
     db.users = [...seed.users, ...googleUsers];
     changed = true;
     // Link demo listings to their provider accounts, so the provider login sees its bookings.
@@ -145,6 +148,18 @@ function ensureUsers(db) {
       const seeded = (seed.services || []).find(x => x.id === svc.id);
       if (seeded && seeded.ownerId && !svc.ownerId) svc.ownerId = seeded.ownerId;
     }
+  }
+  // One-time bootstrap: the top official (super admin) account. Created or upgraded once, then never again,
+  // so a super admin who is later demoted by another super admin is not promoted back on reload.
+  if (!db.superAdminSeeded) {
+    db.users = Array.isArray(db.users) ? db.users : [];
+    for (const email of SUPER_ADMIN_EMAILS) {
+      const existing = db.users.find(u => (u.email || "").toLowerCase() === email);
+      if (existing) Object.assign(existing, { role: "super_admin", active: true, verified: true });
+      else db.users.push({ id: uid("u"), name: "Super admin", username: email, email, role: "super_admin", flat: "-", phone: "", active: true, verified: true });
+    }
+    db.superAdminSeeded = true;
+    changed = true;
   }
   return changed;
 }
