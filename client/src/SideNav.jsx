@@ -6,10 +6,6 @@ const GROUPS = [
     { label: "Overview", tab: "Overview" },
     { label: "Home", tab: "Home" },
   ] },
-  { heading: "Accounts", items: [
-    { label: "Dues & receipts", tab: "Flats & Dues", badge: "dues", needs: "dues.read.all" },
-    { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
-  ] },
   { heading: "Society", items: [
     { label: "All societies", tab: "Societies" },
     { label: "Add new society", tab: "Societies", anchor: "add-society" },
@@ -29,6 +25,10 @@ const GROUPS = [
     { label: "Notices", tab: "Notices" },
     { label: "Services", tab: "Services" },
     { label: "Gate / Visitors", tab: "Gate / Visitors" },
+  ] },
+  { heading: "Accounts", items: [
+    { label: "Dues & receipts", tab: "Flats & Dues", badge: "dues", needs: "dues.read.all" },
+    { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
   ] },
   { heading: "Settings", items: [
     { label: "Change password", action: "changePassword" },
