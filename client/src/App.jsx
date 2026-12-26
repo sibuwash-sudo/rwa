@@ -11,6 +11,7 @@ import OwnerDues from "./OwnerDues.jsx";
 import { startPayment } from "./upi.js";
 import ClaimFlatCard from "./ClaimFlatCard.jsx";
 import AddProperty from "./AddProperty.jsx";
+import MainProperty from "./MainProperty.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
 // Shown for features that are not part of Phase 1 yet.
@@ -84,11 +85,14 @@ import { VerifyBadge } from "./VerifyBadge.jsx";
 import MaintenanceRates from "./MaintenanceRates.jsx";
 import { COMPLAINTS_ENABLED, NOTICES_ENABLED } from "./features.js";
 
-const TABS = ["Overview", "Home", "Approvals", "Request changes", "Office-bearers", "Pending requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Flats setup", "Societies"];
+const TABS = ["Overview", "Home", "My property", "Approvals", "Request changes", "Office-bearers", "Pending requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Flats setup", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
+// A member with at least one flat on the account has the owner section (My property).
+const hasOwnFlat = (u) => !!(u && ((u.properties && u.properties.length) || (u.flat && u.flat !== "-")));
 const TAB_ACCESS = {
   "Overview": ({ can }) => can("dashboard.overview"),
   "Home": () => true,
+  "My property": ({ user }) => hasOwnFlat(user),
   "Complaints": ({ canAny }) => canAny("complaints.read.all", "complaints.read.own", "complaints.create"),
   "Notices": ({ can }) => can("notices.read"),
   "Services": ({ can }) => can("services.read"),
@@ -156,7 +160,7 @@ export default function App({ me, onLogout }) {
   const canAny = (...ps) => ps.some(p => perms.has(p));
   const admin = user.role === "rwa_admin" || user.role === "super_admin";
   const isProvider = user.role === "service_provider";
-  const tabs = TABS.filter(t => (COMPLAINTS_ENABLED || t !== "Complaints") && (NOTICES_ENABLED || t !== "Notices") && TAB_ACCESS[t]({ can, canAny }));
+  const tabs = TABS.filter(t => (COMPLAINTS_ENABLED || t !== "Complaints") && (NOTICES_ENABLED || t !== "Notices") && TAB_ACCESS[t]({ can, canAny, user }));
   const [tab, setTab] = useState("Home");
   // Side panel jumps: remember the tab and the section to scroll to (highlight + scroll).
   const [target, setTarget] = useState({ tab: null, anchor: null, n: 0 });
@@ -270,6 +274,8 @@ export default function App({ me, onLogout }) {
   const receiptsShown = receiptsMatched.slice(0, DUES_SHOWN);
   // Accounts sub-option picked in the side menu (dues-receipts, maintenance-rates, export-csv). Only that section shows.
   const dSub = target.tab === "Flats & Dues" ? target.anchor : null;
+  // Owner section sub-option (main-property, modify-property, add-property). Only that section shows.
+  const pSub = target.tab === "My property" ? target.anchor : null;
 
   return (
     <>
@@ -363,12 +369,20 @@ export default function App({ me, onLogout }) {
               {admin && <button type="button" className="stat stat-link" onClick={() => go("Flats & Dues", "dues-list")}><span className="num">{inr(stats?.pendingDuesAmount)}</span><span className="label">Dues pending ({stats?.pendingDues ?? 0} dues · {stats?.pendingDuesFlats ?? 0} flats)</span></button>}
             </div>
 
+            {tab === "My property" && (
+              <div>
+                {(!pSub || pSub === "main-property") && <MainProperty user={user} onError={setError} />}
+                {(!pSub || pSub === "modify-property") && <AddProperty user={user} onError={setError} only="modify" />}
+                {(!pSub || pSub === "add-property") && <AddProperty user={user} onError={setError} only="add" />}
+              </div>
+            )}
+
             {tab === "Home" && (
               <div className="grid2">
                 {user.role === "owner" && <OwnerDues dues={dues} onError={setError} onOpen={() => go("Flats & Dues", "dues-list")} />}
                 {user.role === "owner" && <FamilyRequests onError={setError} />}
                 {user.role === "visitor" && <ClaimFlatCard onError={setError} />}
-                {!["rwa_admin", "super_admin", "secretary"].includes(user.role) && <AddProperty user={user} onError={setError} />}
+                {!["rwa_admin", "super_admin", "secretary"].includes(user.role) && !hasOwnFlat(user) && <AddProperty user={user} onError={setError} only="add" />}
                 {COMPLAINTS_ENABLED && canAny("complaints.read.all", "complaints.read.own") && <div className="card">
                   <h2>Latest complaints</h2>
                   <p className="sub">Recently raised by residents.</p>
