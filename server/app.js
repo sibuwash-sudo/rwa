@@ -1381,7 +1381,8 @@ const maintenanceRates = (db) => {
   return out;
 };
 app.get("/api/maintenance-rates", need("dues.read.all"), wrap(async (req, res) => {
-  res.json({ rates: maintenanceRates(await loadDB()) });
+  const db = await loadDB();
+  res.json({ rates: maintenanceRates(db), upiId: currentSocietyRecord(db)?.upiId || "" });
 }));
 app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => {
   const input = req.body?.rates;
@@ -1394,11 +1395,25 @@ app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => 
     if (!Number.isFinite(n) || n < 0 || n > MAINT_MAX) return res.status(400).json({ error: `${c}: enter an amount from 0 to ${MAINT_MAX}` });
     rates[c] = n === 0 ? null : Math.round(n);
   }
+  // The society's UPI ID receives payments. Left out of the request = unchanged; empty = removed.
+  let upiId;
+  if (req.body?.upiId !== undefined) {
+    upiId = String(req.body.upiId ?? "").trim();
+    if (upiId && !UPI_ID_RE.test(upiId)) return res.status(400).json({ error: "Enter a valid UPI ID, for example society@bank." });
+  }
   const db = await loadDB();
   const soc = currentSocietyRecord(db);
   if (!soc) return res.status(400).json({ error: "Add the society details first." });
-  soc.categoryRates = rates; await saveDB(db);
-  res.json({ rates: maintenanceRates(db) });
+  soc.categoryRates = rates;
+  if (upiId !== undefined) soc.upiId = upiId || null;
+  await saveDB(db);
+  res.json({ rates: maintenanceRates(db), upiId: soc.upiId || "" });
+}));
+const UPI_ID_RE = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
+// Who receives payments, for owners and the committee. The app opens the UPI app with these details.
+app.get("/api/payment-info", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
+  const soc = currentSocietyRecord(await loadDB());
+  res.json({ upiId: soc?.upiId || "", payee: soc?.name || "Society" });
 }));
 // Today's date in India (YYYY-MM-DD) and the month label used by dues, e.g. "Dec 2026".
 const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });

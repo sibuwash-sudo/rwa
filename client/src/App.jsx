@@ -8,6 +8,7 @@ import SocietyRequests from "./SocietyRequests.jsx";
 import FlatSetup from "./FlatSetup.jsx";
 import FamilyRequests from "./FamilyRequests.jsx";
 import OwnerDues from "./OwnerDues.jsx";
+import { startPayment } from "./upi.js";
 import ClaimFlatCard from "./ClaimFlatCard.jsx";
 import AddProperty from "./AddProperty.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
@@ -364,7 +365,7 @@ export default function App({ me, onLogout }) {
 
             {tab === "Home" && (
               <div className="grid2">
-                {user.role === "owner" && <OwnerDues dues={dues} onOpen={() => go("Flats & Dues", "dues-list")} />}
+                {user.role === "owner" && <OwnerDues dues={dues} onError={setError} onOpen={() => go("Flats & Dues", "dues-list")} />}
                 {user.role === "owner" && <FamilyRequests onError={setError} />}
                 {user.role === "visitor" && <ClaimFlatCard onError={setError} />}
                 {!["rwa_admin", "super_admin", "secretary"].includes(user.role) && <AddProperty user={user} onError={setError} />}
@@ -642,6 +643,7 @@ export default function App({ me, onLogout }) {
                         {d.resident || "Resident"} · Reminder due
                       </div>
                       <div className="actions">
+                        {!admin && <button className="btn small" onClick={() => startPayment([d]).then(err => err && setError(err)).catch(e => setError(e.message))}>Pay now {inr(d.amount)}</button>}
                         {admin && (
                           <>
                             <button className="btn small" onClick={() => act(() => api.updateDue(d.id, { status: "Paid" }))}>Mark paid → issue receipt</button>

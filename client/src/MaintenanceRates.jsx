@@ -6,16 +6,18 @@ import { api } from "./api.js";
 const CATEGORIES = ["EWS", "LIG", "MIG", "HIG", "Commercial", "Other"];
 export default function MaintenanceRates({ canEdit, onError, onChanged }) {
   const [form, setForm] = useState(null);
+  const [upi, setUpi] = useState("");
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api.maintenanceRates().then(d => setForm(Object.fromEntries(CATEGORIES.map(c => [c, d.rates[c] ?? ""])))).catch(e => onError(e.message));
+    api.maintenanceRates().then(d => { setForm(Object.fromEntries(CATEGORIES.map(c => [c, d.rates[c] ?? ""]))); setUpi(d.upiId || ""); }).catch(e => onError(e.message));
   }, []);
   const save = async (e) => {
     e.preventDefault(); setBusy(true); setSaved("");
     try {
-      const d = await api.saveMaintenanceRates(form);
+      const d = await api.saveMaintenanceRates(form, upi.trim());
       setForm(Object.fromEntries(CATEGORIES.map(c => [c, d.rates[c] ?? ""])));
+      setUpi(d.upiId || "");
       setSaved("Saved. New dues will use these amounts.");
     } catch (err) { onError(err.message); } finally { setBusy(false); }
   };
@@ -37,6 +39,9 @@ export default function MaintenanceRates({ canEdit, onError, onChanged }) {
             onChange={e => setForm({ ...form, [c]: e.target.value })} />
         </label>
       ))}
+      <label className="full">UPI ID for payments (owners pay to this)
+        <input type="text" disabled={!canEdit} value={upi} placeholder="e.g. society@sbi" onChange={e => setUpi(e.target.value)} />
+      </label>
       {canEdit && (
         <div className="full actions">
           <button className="btn small" type="submit" disabled={busy}>Save rates</button>
