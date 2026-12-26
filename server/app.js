@@ -1188,6 +1188,26 @@ app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, re
   const keys = accountFlatKeys(db, req.user.id);
   res.json(all.filter(d => keys.includes(flatKey(d.flat))));
 }));
+// Complete report for the owner's download: every due of every flat on the account, paid or not, with receipts.
+app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const society = societyNames(db)[0] || "";
+  const keys = accountFlatKeys(db, req.user.id);
+  const main = flatKey(req.user.flat);
+  const rows = [];
+  for (const key of keys) {
+    const reg = (db.flats || []).find(f => flatKey(f.flat) === key);
+    const flat = reg?.flat || key.toUpperCase();
+    const category = reg ? flatCategory(db, reg) : "";
+    for (const d of (db.dues || []).filter(x => flatKey(x.flat) === key)) {
+      const paid = duePaid(db, d.id);
+      const amount = Number(d.amount || 0);
+      rows.push({ id: d.id, society, flat, main: key === main, category, month: d.month || "", dueDate: d.dueDate || "", amount, paid, balance: Math.max(0, amount - paid), status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
+    }
+  }
+  rows.sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat) || String(a.dueDate).localeCompare(String(b.dueDate)));
+  res.json({ society, generatedAt: new Date().toISOString(), rows });
+}));
 // The owner's front page: each unpaid due of the account's flats, with what is paid and what is left.
 app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => {
   const db = await loadDB();

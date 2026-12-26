@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { startPayment } from "./upi.js";
+import { accountReportCsv, downloadText } from "./duesTools.js";
 
 // Owner's home: the unpaid dues of every flat on the account. A compact breakup table sits under the total,
 // then the Pay option. Society, flat and social category are shown only when the account has more than one flat.
@@ -30,6 +31,14 @@ export default function OwnerDues({ onOpen, onError }) {
     } catch (e) { onError(e.message); } finally { setBusy(false); }
   };
   const flatCount = sum.flats.length;
+  const download = async () => {
+    setBusy(true);
+    try {
+      const rep = await api.myDuesReport();
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadText(accountReportCsv(rep.rows), `rwa-dues-report-${stamp}.csv`);
+    } catch (e) { onError(e.message); } finally { setBusy(false); }
+  };
 
   return (
     <div className="card" id="owner-dues">
@@ -83,6 +92,7 @@ export default function OwnerDues({ onOpen, onError }) {
       {count > 0 && <p className="sub" style={{ marginTop: 10, marginBottom: 0 }}>Pay with a UPI app. After you pay, the RWA office confirms it and issues the receipt.</p>}
       <div className="actions" style={{ marginTop: 10 }}>
         {count > 0 && <button className="btn small" disabled={busy} onClick={payAll}>{busy ? "Opening…" : `Pay dues ${rupees(sum.total)}`}</button>}
+        <button className="btn small secondary" disabled={busy} onClick={download}>⬇ Download full report</button>
         <button className="btn small secondary" onClick={onOpen}>Open dues &amp; receipts</button>
       </div>
     </div>
