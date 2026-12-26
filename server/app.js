@@ -965,6 +965,27 @@ app.patch("/api/flats/:id/location", need("flats.manage"), wrap(async (req, res)
   await saveDB(db); res.json(flat);
 }));
 
+// Allotment and possession dates for one flat (YYYY-MM-DD). Empty clears a date.
+// Possession cannot be before allotment.
+const isoDate = (v) => {
+  if (v === undefined || v === null || v === "") return { value: null };
+  const s = String(v);
+  const d = new Date(s + "T00:00:00Z");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) return { error: "Enter the date as a real calendar date." };
+  return { value: s };
+};
+app.patch("/api/flats/:id/dates", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  const flat = db.flats.find(x => x.id === req.params.id);
+  if (!flat) return res.status(404).json({ error: "not found" });
+  const a = isoDate(req.body?.allotmentDate), p = isoDate(req.body?.possessionDate);
+  if (a.error) return res.status(400).json({ error: `Allotment date: ${a.error}` });
+  if (p.error) return res.status(400).json({ error: `Possession date: ${p.error}` });
+  if (a.value && p.value && p.value < a.value) return res.status(400).json({ error: "Possession date cannot be before the allotment date." });
+  Object.assign(flat, { allotmentDate: a.value, possessionDate: p.value });
+  await saveDB(db); res.json(flat);
+}));
+
 // Bulk add: many flats in one request, e.g. every flat of a block. Each row: { flat, blockId, floorId, typeId? }.
 // All rows are checked first. If any row is wrong or a flat number already exists, nothing is created.
 app.post("/api/flats/bulk", need("flats.manage"), wrap(async (req, res) => {

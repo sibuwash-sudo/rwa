@@ -408,3 +408,26 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 
 /* Flats setup: small inline controls on a row */
 .actions input:not([type="search"]), .actions select { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; font: inherit; min-width: 160px; }
+
+/* ---------- Setup forms (flat types, blocks, floors): one control height, one button size, aligned rows ---------- */
+.setup-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 12px; }
+.setup-field { display: flex; flex-direction: column; gap: 6px; flex: 1 1 220px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.setup-field input, .setup-field select, .setup-inline select, .setup-range input { font: inherit; font-weight: 400; color: var(--ink); }
+.setup-field input, .setup-field select, .setup-inline select, .setup-range input {
+  height: 38px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: #fff; width: 100%; }
+.setup-field input:focus, .setup-field select:focus, .setup-inline select:focus, .setup-range input:focus { outline: none; border-color: var(--teal); box-shadow: var(--focus); }
+.setup-btn { height: 38px; padding: 0 16px; white-space: nowrap; }
+.setup-actions { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 0; }
+.setup-inline { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.setup-inline select { height: 38px; min-width: 170px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: #fff; font: inherit; color: var(--ink); }
+.setup-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; height: 38px; }
+.setup-range input[type="number"] { width: 130px; height: 38px; }
+.setup-check { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); height: 38px; white-space: nowrap; }
+.setup-check input { width: 16px; height: 16px; margin: 0; }
+.setup-to { color: var(--muted); font-weight: 400; font-size: 13px; white-space: nowrap; }
+.floor-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.floor-label { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+.chip-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 12px; border-radius: 999px; background: #f1f5f4; border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--teal-dark); }
+.chip-remove { border: 0; background: transparent; color: var(--red); font: inherit; font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 999px; cursor: pointer; }
+.chip-remove:hover { background: var(--red-soft); }

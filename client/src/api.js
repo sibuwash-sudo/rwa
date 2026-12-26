@@ -52,6 +52,7 @@ export const api = {
   deleteBlock: (id) => req(`/api/blocks/${id}`, { method: "DELETE" }),
   addFloors: (blockId, labels) => req("/api/floors", { method: "POST", body: JSON.stringify({ blockId, labels }) }),
   deleteFloor: (id) => req(`/api/floors/${id}`, { method: "DELETE" }),
+  setFlatDates: (id, d) => req(`/api/flats/${id}/dates`, { method: "PATCH", body: JSON.stringify(d) }),
   setFlatLocation: (id, b) => req(`/api/flats/${id}/location`, { method: "PATCH", body: JSON.stringify(b) }),
   approvals: (q) => req(`/api/approvals${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   approvalHistory: (q) => req(`/api/approvals/history${q ? `?q=${encodeURIComponent(q)}` : ""}`),
