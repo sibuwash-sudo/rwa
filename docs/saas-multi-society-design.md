@@ -42,9 +42,14 @@ Each phase ships as its own PR with server tests.
 ## 5. Decisions needed from you
 
 1. Storage: is option B (then C before paying societies) acceptable?
-2. Platform admin: can it see resident names and flat numbers, or only counts and setup status?
+2. Platform admin: **decided** — the platform admin can see full contact details of residents in every society (mobile and email), like super admin does today. Keep an audit log of these views (phase 5).
 3. Billing model: per society per month, per flat, or per dues rupee collected? (Not designed here.)
 4. Should existing data stay as society `soc-1`, with the new name chosen by you?
+
+## 5a. Decided
+
+- Super admin and society committee members see full mobile numbers and emails (no masking change).
+- Platform admin sees full resident contact details in every society. Views should be logged.
 
 ## 6. Risks
 
