@@ -374,7 +374,7 @@ body { background: var(--apple-bg); color: var(--apple-ink); font-family: var(--
   .side-group + .side-group { margin-top: 0; padding-left: 6px; margin-left: 6px; border-left: 1px solid var(--apple-line); }
   .side-heading { display: none; }
   .side-items { display: flex; gap: 2px; margin-left: 0; padding-left: 0; border-left: 0; align-items: center; }
-  .side-item { white-space: nowrap; flex: none; padding: 7px 10px; }
+  .side-item { white-space: nowrap; flex: none; width: auto; padding: 7px 10px; }
   .app-shell > main.wrap { width: 100%; }
 }
 .side-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-decoration: none; }
