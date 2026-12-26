@@ -354,7 +354,7 @@ body { background: var(--apple-bg); color: var(--apple-ink); font-family: var(--
 
 /* ---------- Side panel navigation (replaces the top tab bar) ---------- */
 .app-shell { display: flex; align-items: flex-start; gap: 0; }
-.app-shell > main.wrap { flex: 1; min-width: 0; }
+.app-shell > main.wrap { flex: 1; min-width: 0; margin-top: 0; margin-bottom: 0; }
 .side { width: 232px; flex: none; position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; margin: 16px 0 0 20px; padding: 10px; background: #fff; border-radius: 20px; box-shadow: var(--apple-shadow); }
 .side-group + .side-group { margin-top: 4px; }
 .side-heading { width: 100%; display: flex; align-items: center; justify-content: space-between; border: 0; background: none; cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--apple-muted); padding: 12px 10px 6px; border-radius: 8px; text-align: left; }
