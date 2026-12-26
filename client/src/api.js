@@ -17,7 +17,7 @@ export function getDemo() { return localStorage.getItem(DEMO_KEY) === "1"; }
 export function setDemo(on) { if (on) localStorage.setItem(DEMO_KEY, "1"); else localStorage.removeItem(DEMO_KEY); }
 async function req(path, options = {}) {
   const view = getViewAs();
-  const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": view.flat || "-" } : {};
+  const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": encodeURIComponent(view.flat || "-") } : {};
   const demoHeaders = getDemo() ? { "X-Data-Mode": "demo" } : {};
   const res = await fetch(BASE + path, {
     credentials: "same-origin",

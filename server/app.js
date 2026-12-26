@@ -73,7 +73,8 @@ async function currentUser(req) {
   const viewRole = req.headers["x-view-role"];
   if (user.role === "super_admin" && viewRole && viewRole !== "super_admin" && A.LIVE_ROLE_IDS.includes(String(viewRole))) {
     // The flat must be one in the society's registry. Anything else shows as no flat.
-    const asked = flatKey(req.headers["x-view-flat"]);
+    // The client sends the flat percent-encoded, because browsers only allow Latin-1 in header values.
+    const asked = flatKey(decodeHeader(req.headers["x-view-flat"]));
     const viewFlat = asked && registryFlat(db, asked) ? asked : "-";
     const role = String(viewRole);
     return { ...user, realRole: "super_admin", role, flat: viewFlat, viewingAs: true, perms: A.effectivePerms(role, db.secretaryPerms) };
@@ -299,6 +300,7 @@ app.get("/api/auth/google/pending", wrap(async (req, res) => {
 // ---------- flat claims: one flat, one owner account ----------
 // A person who says they own a flat (or is a family member of the owner) picks a flat that is already in the registry.
 // Owner claims go to the committee. Family claims go to the flat's owner account, not the committee.
+const decodeHeader = (v) => { try { return decodeURIComponent(String(v ?? "")); } catch { return String(v ?? ""); } };
 const flatKey = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 20);
 const OCCUPANCY = {
   self: { label: "Lives in the flat", occupantType: "Owner", status: "Owner Occupied" },

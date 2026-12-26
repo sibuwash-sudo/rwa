@@ -838,6 +838,8 @@ test("view as: the super admin picks a flat from the registry; an unknown flat i
   assert.ok(flats.flats.some(f => f.flat === "D-1101"), "every registry flat is listed");
   const known = await fetch(base + "/api/auth/me", { headers: { Cookie: cookie, "X-View-Role": "owner", "X-View-Flat": "D-1101" } });
   assert.equal((await known.json()).user.flat, "D-1101");
+  const encoded = await fetch(base + "/api/auth/me", { headers: { Cookie: cookie, "X-View-Role": "owner", "X-View-Flat": encodeURIComponent("D-1101") } });
+  assert.equal((await encoded.json()).user.flat, "D-1101", "encoded flat is read");
   const unknown = await fetch(base + "/api/auth/me", { headers: { Cookie: cookie, "X-View-Role": "owner", "X-View-Flat": "ZZ-404" } });
   assert.equal((await unknown.json()).user.flat, "-", "a flat that is not in the registry is ignored");
   const committee = await login(...USERS.committee);
