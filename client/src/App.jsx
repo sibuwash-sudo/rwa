@@ -265,7 +265,7 @@ export default function App({ me, onLogout }) {
   };
   const unpaidDues = dues.filter(d => d.status !== "Paid");
   const paidDues = dues.filter(d => d.status === "Paid");
-  const pendingAmount = unpaidDues.reduce((t, d) => t + Number(d.amount || 0), 0);
+  const pendingAmount = unpaidDues.reduce((t, d) => t + Number(d.payable ?? d.amount ?? 0), 0);
   const collectedAmount = paidDues.reduce((t, d) => t + Number(d.amount || 0), 0);
   const duesTerm = duesQuery.trim();
   const duesMatched = matchDues(unpaidDues, duesTerm);
@@ -654,6 +654,7 @@ export default function App({ me, onLogout }) {
                         <h3>Flat {d.flat} — {inr(d.amount)} <span className="meta">· {d.month}</span></h3>
                         <span className={pillClass(d.status)}>{d.status}</span>
                       </div>
+                      {Number(d.penalty) > 0 && <div className="meta" style={{ color: "#b42318" }}>Penalty {inr(d.penalty)} so far · payable {inr(d.payable)}</div>}
                       <div className="meta">
                         {d.resident || "Resident"} · Reminder due
                       </div>
@@ -689,6 +690,7 @@ export default function App({ me, onLogout }) {
                         <h3>Flat {d.flat} — {inr(d.amount)} <span className="meta">· {d.month}</span></h3>
                         <span className={pillClass(d.status)}>{d.status}</span>
                       </div>
+                      {Number(d.penalty) > 0 && <div className="meta" style={{ color: "#b42318" }}>Penalty {inr(d.penalty)} so far · payable {inr(d.payable)}</div>}
                       <div className="meta">
                         {d.resident || "Resident"} · 🧾 Receipt <b>{d.receiptNo}</b> · Paid {fmtDate(d.paidAt)}
                       </div>

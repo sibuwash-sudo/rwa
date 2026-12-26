@@ -1188,10 +1188,12 @@ app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, re
   if (req.user.role === "rwa_admin") await runMonthlyDues(); // the committee's view also creates any missing monthly dues
   const db = await loadDB();
   const all = db.dues || [];
-  if (isAdmin(req.user)) return res.json(all);
+  const today = todayIST();
+  const withCharges = (list) => list.map(d => ({ ...d, ...dueCharges(db, d, today) }));
+  if (isAdmin(req.user)) return res.json(withCharges(all));
   // Owners and family members see the dues of every flat on their account, not only the main flat.
   const keys = accountFlatKeys(db, req.user.id);
-  res.json(all.filter(d => keys.includes(flatKey(d.flat))));
+  res.json(withCharges(all.filter(d => keys.includes(flatKey(d.flat)))));
 }));
 // Complete report for the owner's download: every due of every flat on the account, paid or not, with receipts.
 app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
@@ -1294,8 +1296,8 @@ app.get("/api/platform-report", need("societies.manage"), wrap(async (req, res) 
   const pct = Number(soc.platformPercent) || 0;
   const keys = [...new Set((db.flats || []).map(f => flatKey(f.flat)).filter(Boolean))];
   const rows = reportRowsFor(db, keys, "", society).map(r => {
-    const platform = Math.round(r.base * pct / 100);
-    return { ...r, platform, platformGst: termsFor(db, r.category).gst ? Math.round(platform * gstRateOf(db) / 100) : 0 };
+    const platform = Math.round(r.amount * pct / 100);
+    return { ...r, platform, platformGst: r.gst > 0 ? Math.round(platform * gstRateOf(db) / 100) : 0 };
   });
   res.json({ society, generatedAt: new Date().toISOString(), rows, platform: true, platformPercent: pct, gstRate: gstRateOf(db), terms: allTerms(db),
     soc: { name: society, addressLine: soc.addressLine || "", locality: soc.locality || "", city: soc.city || "", state: soc.state || "", pincode: soc.pincode || "",
@@ -1510,21 +1512,31 @@ const TERMS_DEFAULT = { penaltyOn: false, penaltyPct: 0, penaltyMethod: "simple"
 const termsFor = (db, cat) => ({ ...TERMS_DEFAULT, ...((currentSocietyRecord(db)?.categoryTerms || {})[cat] || {}) });
 const allTerms = (db) => Object.fromEntries(BLOCK_CATEGORIES.map(c => [c, termsFor(db, c)]));
 const gstRateOf = (db) => Number(currentSocietyRecord(db)?.gstRate) || 0;
-// Penalty on the unpaid balance. Per day counts every day late; per month counts whole months (30 days each).
+// Penalty on the unpaid balance from the day after the pay-by date. Per day: every day late counts.
+// Per month: every change of calendar month after the pay-by date counts once (e.g. 15 Dec -> 1 Jan is one month).
 function penaltyFor(balance, dueDate, terms, today) {
   if (!terms.penaltyOn || !(balance > 0) || !(terms.penaltyPct > 0) || !dueDate) return 0;
-  const days = Math.floor((Date.parse(today) - Date.parse(dueDate)) / 86400000);
-  if (!(days > 0)) return 0;
   const r = terms.penaltyPct / 100;
   let p;
   if (terms.penaltyPeriod === "day") {
+    const days = Math.floor((Date.parse(today) - Date.parse(dueDate)) / 86400000);
+    if (!(days > 0)) return 0;
     p = terms.penaltyMethod === "compound" ? balance * ((1 + r / 365) ** days - 1) : balance * r * days / 365;
   } else {
-    const months = Math.floor(days / 30);
-    if (!months) return 0;
+    const [ty, tm] = String(today).split("-").map(Number), [dy, dm] = String(dueDate).split("-").map(Number);
+    const months = (ty * 12 + tm) - (dy * 12 + dm);
+    if (!(months > 0)) return 0;
     p = terms.penaltyMethod === "compound" ? balance * ((1 + r / 12) ** months - 1) : balance * (r / 12) * months;
   }
   return Math.round(p);
+}
+// Paid, penalty and payable for one due. Used wherever a due is shown.
+function dueCharges(db, d, today = todayIST()) {
+  const paid = duePaid(db, d.id);
+  const balance = Math.max(0, Number(d.amount || 0) - paid);
+  const reg = (db.flats || []).find(f => flatKey(f.flat) === flatKey(d.flat));
+  const penalty = penaltyFor(balance, d.dueDate, termsFor(db, reg ? flatCategory(db, reg) : ""), today);
+  return { paid, balance, penalty, payable: balance + penalty };
 }
 // Every due of the given flats as report rows: the amount split into base and GST, the penalty so far, and what is payable.
 function reportRowsFor(db, keys, mainKey, society) {
@@ -1552,7 +1564,7 @@ function reportRowsFor(db, keys, mainKey, society) {
 }
 app.get("/api/maintenance-rates", need("dues.read.all"), wrap(async (req, res) => {
   const db = await loadDB();
-  res.json({ rates: maintenanceRates(db), upiId: currentSocietyRecord(db)?.upiId || "", terms: allTerms(db), gstRate: gstRateOf(db) });
+  res.json({ rates: maintenanceRates(db), upiId: currentSocietyRecord(db)?.upiId || "", terms: allTerms(db), gstRate: gstRateOf(db), gstFrom: currentSocietyRecord(db)?.gstFrom || "" });
 }));
 app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => {
   const input = req.body?.rates;
@@ -1577,6 +1589,11 @@ app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => 
         penaltyPeriod: t.penaltyPeriod === "day" ? "day" : "month", gst: !!t.gst };
     }
   }
+  let gstFrom;
+  if (req.body?.gstFrom !== undefined) {
+    gstFrom = String(req.body.gstFrom || "").trim();
+    if (gstFrom && !/^\d{4}-\d{2}-\d{2}$/.test(gstFrom)) return res.status(400).json({ error: "Enter the GST registration date." });
+  }
   let gstRate;
   if (req.body?.gstRate !== undefined) {
     gstRate = Number(req.body.gstRate || 0);
@@ -1595,9 +1612,10 @@ app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => 
   soc.categoryRates = rates;
   if (terms) soc.categoryTerms = terms;
   if (gstRate !== undefined) soc.gstRate = gstRate;
+  if (gstFrom !== undefined) soc.gstFrom = gstFrom || null;
   if (upiId !== undefined) soc.upiId = upiId || null;
   await saveDB(db);
-  res.json({ rates: maintenanceRates(db), upiId: soc.upiId || "", terms: allTerms(db), gstRate: gstRateOf(db) });
+  res.json({ rates: maintenanceRates(db), upiId: soc.upiId || "", terms: allTerms(db), gstRate: gstRateOf(db), gstFrom: soc.gstFrom || "" });
 }));
 const UPI_ID_RE = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
 // Who receives payments, for owners and the committee. The app opens the UPI app with these details.
@@ -1627,8 +1645,11 @@ function addMonthlyDues(db) {
     if (db.dues.some(d => flatKey(d.flat) === key && d.month === month)) continue;
     const owner = ownerAccountFor(db, key);
     const t = termsFor(db, flatCategory(db, f));
-    const gst = t.gst ? Math.round(rate * gstRate / 100) : 0;
-    db.dues.unshift({ id: uid("d"), flat: f.flat, resident: owner?.name || "", amount: rate + gst, base: rate, gst, gstRate: t.gst ? gstRate : 0,
+    // GST applies to dues issued on or after the society's GST registration date; before it, none.
+    const gstFrom = currentSocietyRecord(db)?.gstFrom || "";
+    const gstApplies = t.gst && gstRate > 0 && gstFrom && issuedOn >= gstFrom;
+    const gst = gstApplies ? Math.round(rate * gstRate / 100) : 0;
+    db.dues.unshift({ id: uid("d"), flat: f.flat, resident: owner?.name || "", amount: rate + gst, base: rate, gst, gstRate: gst ? gstRate : 0,
       month, issuedOn, dueDate, status: "Pending", receiptNo: null, paidAt: null, source: "category" });
     created++;
   }

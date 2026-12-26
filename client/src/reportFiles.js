@@ -72,12 +72,12 @@ export function buildXlsx(rep) {
 
   // Sheet 1: one line per flat.
   const sumHead = [[platform ? "RWA Sewa — Platform charge report" : "RWA Sewa — Dues summary"], ["Society", rep.society || ""], ["Total payable", s.total], ["Pending period", s.period || "No dues pending"], []];
-  const sumTable = [["Flat No.", "Block", "Category", "Main", "Due duration", "Total payable"],
-    ...flats.map(f => [f.flat, f.block || "", f.category || "", f.main ? "Yes" : "No", f.duration, f.total]),
-    ["Total", "", "", "", "", s.total]];
+  const sumTable = [["Flat No.", "Block", "Category", "Main", "Due duration", "Penalty", "Total payable"],
+    ...flats.map(f => [f.flat, f.block || "", f.category || "", f.main ? "Yes" : "No", f.duration, f.penalty || 0, f.total]),
+    ["Total", "", "", "", "", flats.reduce((t, f) => t + (f.penalty || 0), 0), s.total]];
   const sumWs = XLSX.utils.aoa_to_sheet([...sumHead, ...sumTable]);
-  sumWs["!cols"] = [12, 10, 12, 8, 40, 16].map(w => ({ wch: w }));
-  rupeeCols(sumWs, ["F"], sumHead.length + 1, sumHead.length + sumTable.length);
+  sumWs["!cols"] = [12, 10, 12, 8, 40, 12, 16].map(w => ({ wch: w }));
+  rupeeCols(sumWs, ["F", "G"], sumHead.length + 1, sumHead.length + sumTable.length);
   rupeeCols(sumWs, ["B"], 3, 3);
   XLSX.utils.book_append_sheet(wb, sumWs, "Summary");
 
@@ -120,7 +120,7 @@ export function flatSummary(rows) {
   return [...byFlat.values()]
     .map(f => {
       const s = pendencySummary(f.open);
-      return { flat: f.flat, block: f.block, category: f.category, main: f.main, total: s.total, count: s.count, duration: s.count ? `${s.period} (${s.count} ${s.count === 1 ? "due" : "dues"})` : "No dues" };
+      return { flat: f.flat, block: f.block, category: f.category, main: f.main, total: s.total, penalty: f.open.reduce((t, r) => t + Number(r.penalty || 0), 0), count: s.count, duration: s.count ? `${s.period} (${s.count} ${s.count === 1 ? "due" : "dues"})` : "No dues" };
     })
     .sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
 }
@@ -270,10 +270,10 @@ export async function buildPdf(rep) {
   const bodyStyle = { fontSize: 8.5, cellPadding: 2, textColor: INK, font: F };
   autoTable(doc, {
     startY: 92,
-    head: [["Flat No.", "Block", "Category", "Due duration", "Total due"]],
-    body: flats.map(f => [f.flat + (f.main ? " (main)" : ""), f.block || "—", f.category || "—", f.duration, money(f.total)]),
+    head: [["Flat No.", "Block", "Category", "Due duration", "Penalty", "Total due"]],
+    body: flats.map(f => [f.flat + (f.main ? " (main)" : ""), f.block || "—", f.category || "—", f.duration, money(f.penalty || 0), money(f.total)]),
     styles: { ...bodyStyle, halign: "center" }, headStyles: { ...headStyle, halign: "center" }, alternateRowStyles: { fillColor: [247, 250, 249] },
-    columnStyles: { 4: { fontStyle: "bold" } },
+    columnStyles: { 5: { fontStyle: "bold" } },
     margin: { left: M, right: M },
   });
 

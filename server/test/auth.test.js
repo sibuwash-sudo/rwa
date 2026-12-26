@@ -1043,6 +1043,8 @@ test("charges: penalty maths (simple or compound, per day or per month); the com
   assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "month"), "2026-12-15"), 0, "no penalty on the pay-by date");
   assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "month"), "2026-12-30"), 0, "less than a month late: no monthly penalty yet");
   assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "month"), "2027-02-20"), 30, "simple, per month: 1.5% a month for 2 months");
+  assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "month"), "2027-01-01"), 15, "one change of month (15 Dec to 1 Jan) is one month");
+  assert.equal(penaltyFor(1000, "2026-01-15", on(18, "simple", "month"), "2026-12-31"), 165, "11 month changes in 2026 count, whatever the number of days");
   assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "day"), "2027-02-20"), 33, "simple, per day: 18% a year for 67 days");
   assert.equal(penaltyFor(1000, "2026-12-15", on(12, "compound", "month"), "2027-02-20"), 20, "compound, per month: 1% a month, 2 months");
   assert.equal(penaltyFor(1000, "2026-12-15", { ...on(18, "simple", "month"), penaltyOn: false }, "2027-02-20"), 0, "penalty switched off");
@@ -1052,6 +1054,11 @@ test("charges: penalty maths (simple or compound, per day or per month); the com
   const noPct = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, terms: { EWS: { penaltyOn: true, penaltyPct: "" } } });
   assert.equal(noPct.status, 400, "penalty on needs a percentage");
   assert.match(noPct.data.error, /EWS/);
+  const badDate = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, gstFrom: "01-07-2026" });
+  assert.equal(badDate.status, 400, "GST registration date must be a date");
+  const dated = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, gstFrom: "2026-07-01" });
+  assert.equal(dated.status, 200, JSON.stringify(dated.data));
+  assert.equal(dated.data.gstFrom, "2026-07-01", "GST applies to dues issued from the registration date");
   const badGst = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, gstRate: 40 });
   assert.equal(badGst.status, 400, "GST rate above 28 is refused");
   const ok = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, terms: { EWS: { penaltyOn: true, penaltyPct: 18, penaltyMethod: "compound", penaltyPeriod: "day", gst: true } }, gstRate: 18 });

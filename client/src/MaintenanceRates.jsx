@@ -14,6 +14,7 @@ function toForm(d) {
       return [c, { ...blankTerms, ...t, penaltyPct: t.penaltyOn && t.penaltyPct ? String(t.penaltyPct) : "" }];
     })),
     gstRate: d.gstRate ? String(d.gstRate) : "",
+    gstFrom: d.gstFrom || "",
   };
 }
 
@@ -44,7 +45,7 @@ export default function MaintenanceRates({ canEdit, onError, onChanged }) {
       return [c, { penaltyOn: !!t.penaltyOn, penaltyPct: t.penaltyOn ? Number(t.penaltyPct) : 0, penaltyMethod: t.penaltyMethod, penaltyPeriod: t.penaltyPeriod, gst: !!t.gst }];
     }));
     try {
-      const d = await api.saveMaintenanceRates(form.rates, upi.trim(), terms, gst);
+      const d = await api.saveMaintenanceRates(form.rates, upi.trim(), terms, gst, form.gstFrom || "");
       setForm(toForm(d)); setUpi(d.upiId || "");
       setSaved("Saved. New dues will use these amounts, GST and penalty settings.");
     } catch (err) { onError(err.message); } finally { setBusy(false); }
@@ -123,6 +124,9 @@ export default function MaintenanceRates({ canEdit, onError, onChanged }) {
       <label>GST rate for the society (%)
         <input type="number" min="0" max="28" step="0.01" inputMode="decimal" disabled={!canEdit} value={form.gstRate} placeholder="e.g. 18"
           onChange={e => setForm({ ...form, gstRate: e.target.value })} />
+      </label>
+      <label>GST applies to dues issued from (society's GST registration date)
+        <input type="date" disabled={!canEdit} value={form.gstFrom} onChange={e => setForm({ ...form, gstFrom: e.target.value })} />
       </label>
       <label>UPI ID for payments (owners pay to this)
         <input type="text" disabled={!canEdit} value={upi} placeholder="e.g. society@sbi" onChange={e => setUpi(e.target.value)} />

@@ -68,6 +68,7 @@ export default function OwnerDues({ onOpen, onError }) {
                 <th>Flat No.</th>
                 <th>Block</th>
                 <th>Due Duration</th>
+                <th className="num">Penalty</th>
                 <th className="num">Total Due</th>
               </tr>
             </thead>
@@ -77,6 +78,7 @@ export default function OwnerDues({ onOpen, onError }) {
                   <td>{f.flat}{f.main ? " (main)" : ""}</td>
                   <td>{f.block || "—"}</td>
                   <td>{f.duration}</td>
+                  <td className="num">{f.penalty > 0 ? rupees(f.penalty) : "—"}</td>
                   <td className="num"><b>{rupees(f.total)}</b></td>
                 </tr>
               ))}
