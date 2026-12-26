@@ -167,6 +167,7 @@ export async function buildPdf(rep) {
   doc.setFont("helvetica", "normal"); doc.setFontSize(9);
   doc.text(`No. ${st.no || "—"}`, RIGHT, 19, { align: "right" });
   doc.text(`Date: ${issuedDate}`, RIGHT, 24, { align: "right" });
+  doc.setFontSize(8); doc.text(`Valid for ${st.validDays || 30} days from issue`, RIGHT, 29, { align: "right" });
 
   // Tax and registration numbers
   doc.setTextColor(...INK);
@@ -235,8 +236,12 @@ export async function buildPdf(rep) {
   doc.text("Amount in words:", M, y);
   doc.setFont("helvetica", "italic"); doc.setFontSize(9);
   doc.text(amountInWords(s.total), M, y + 5, { maxWidth: RIGHT - M });
+  if (st.upiId) {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+    doc.text(`Pay by UPI to ${st.upiId} (${soc.name || "Society"}). Quote ${st.no} with your payment.`, M, y + 11, { maxWidth: RIGHT - M });
+  }
 
-  y += 16;
+  y += 20;
   const qr = st.no && rep.verifyToken ? await qrDataUrl(`${window.location.origin}/api/report-verify?t=${rep.verifyToken}`) : null;
   if (qr) {
     doc.addImage(qr, "PNG", M, y, 32, 32);
@@ -267,7 +272,7 @@ export async function buildPdf(rep) {
     }
     doc.setDrawColor(...TEAL); doc.setLineWidth(0.4); doc.line(M, 284, RIGHT, 284);
     doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
-    doc.text(`Computer-generated statement${st.no ? ` · ${st.no}` : ""}. Verify with the QR code.`, M, 288);
+    doc.text(`Computer-generated statement${st.no ? ` · ${st.no}` : ""}${st.fingerprint ? ` · Fingerprint ${st.fingerprint}` : ""}. Verify with the QR code.`, M, 288);
     doc.text(`Page ${p} of ${pages}`, RIGHT, 288, { align: "right" });
   }
   return doc;
