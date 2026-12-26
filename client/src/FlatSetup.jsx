@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 
+const CATEGORIES = ["EWS", "LIG", "MIG", "HIG", "Commercial", "Other"];
+// Flat number for a floor: a number floor keeps its number (1 -> 101), "Ground" becomes G (G01).
+const floorCode = (label) => (/^\d+$/.test(label) ? label : label.charAt(0).toUpperCase());
+
 // Flats screen (committee): flat types, blocks/buildings, floors, and where each flat sits.
 // The server enforces flats.manage on every call and refuses deletes that would leave a flat without its place.
 export default function FlatSetup({ onError }) {
@@ -11,6 +15,9 @@ export default function FlatSetup({ onError }) {
   const [blockName, setBlockName] = useState("");
   const [floorText, setFloorText] = useState({});  // blockId -> "Ground, 1, 2"
   const [query, setQuery] = useState("");
+  const [blockCat, setBlockCat] = useState("");
+  const [bulk, setBulk] = useState({ blockId: "", prefix: "", perFloor: "", typeId: "" });
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const load = () => Promise.all([api.flatSetup(), api.flats()])
     .then(([s, f]) => { setSetup(s); setFlats(f); })
@@ -69,7 +76,11 @@ export default function FlatSetup({ onError }) {
         <p className="sub">Each block or building of the society, for example Block A or Tower 2.</p>
         <div className="actions" style={{ marginTop: 0 }}>
           <input placeholder="e.g. Block A" value={blockName} onChange={e => setBlockName(e.target.value)} aria-label="New block or building" />
-          <button className="btn small" disabled={!blockName.trim()} onClick={async () => { if (await run(() => api.addBlock(blockName), "Block added.")) setBlockName(""); }}>Add block</button>
+          <select value={blockCat} onChange={e => setBlockCat(e.target.value)} aria-label="Category of the new block">
+            <option value="">Category (optional)</option>
+            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <button className="btn small" disabled={!blockName.trim()} onClick={async () => { if (await run(() => api.addBlock(blockName, blockCat), "Block added.")) { setBlockName(""); setBlockCat(""); } }}>Add block</button>
         </div>
         {blocks.length === 0 && <div className="empty">No blocks yet.</div>}
 
@@ -77,8 +88,15 @@ export default function FlatSetup({ onError }) {
           <div className="item" key={b.id}>
             <div className="item-head">
               <h3>{b.name} <span className="meta">· {floorsOf(b.id).length} floors · {flats.filter(f => f.blockId === b.id).length} flats</span></h3>
-              <button type="button" className="btn small secondary" aria-label={`Remove ${b.name}`}
-                onClick={() => { if (window.confirm(`Remove ${b.name}?`)) run(() => api.deleteBlock(b.id), `${b.name} removed.`); }}>Remove block</button>
+              <div className="actions" style={{ marginTop: 0 }}>
+                <select value={b.category || ""} aria-label={`Category of ${b.name}`}
+                  onChange={e => run(() => api.updateBlock(b.id, { category: e.target.value }), `${b.name} category saved.`)}>
+                  <option value="">No category</option>
+                  {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <button type="button" className="btn small secondary" aria-label={`Remove ${b.name}`}
+                  onClick={() => { if (window.confirm(`Remove ${b.name}?`)) run(() => api.deleteBlock(b.id), `${b.name} removed.`); }}>Remove block</button>
+              </div>
             </div>
             <div className="actions">
               {floorsOf(b.id).map(fl => (
@@ -97,6 +115,68 @@ export default function FlatSetup({ onError }) {
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="card">
+        <h2>Add all flats of a block at once</h2>
+        <p className="sub">Floors must be added to the block first. Each floor gets the same number of flats, numbered from the prefix. Flats are created as vacant; owner, tenant and status can be filled in afterwards.</p>
+        {(() => {
+          const block = blocks.find(b => b.id === bulk.blockId);
+          const floorList = block ? floorsOf(block.id) : [];
+          const prefix = (bulk.prefix || (block ? block.name.replace(/^block\s*/i, "").trim() : "")).toUpperCase();
+          const perFloor = Number(bulk.perFloor);
+          const validCount = Number.isInteger(perFloor) && perFloor >= 1 && perFloor <= 200;
+          const rows = [];
+          if (block && validCount && prefix) {
+            for (const fl of floorList) for (let i = 1; i <= perFloor; i++) {
+              rows.push({ flat: `${prefix}-${floorCode(fl.label)}${String(i).padStart(2, "0")}`, blockId: block.id, floorId: fl.id, typeId: bulk.typeId || "" });
+            }
+          }
+          const ready = rows.length > 0 && !bulkBusy;
+          const preview = rows.length ? [...rows.slice(0, 5).map(r => r.flat), ...(rows.length > 6 ? ["…"] : []), ...(rows.length > 5 ? [rows[rows.length - 1].flat] : [])].join(", ") : "";
+          const addAll = async () => {
+            if (!window.confirm(`Create ${rows.length} flats in ${block.name}? Existing flat numbers are not changed. If any number already exists, nothing is created.`)) return;
+            setBulkBusy(true);
+            try {
+              const r = await api.addFlatsBulk(rows);
+              setMsg(`${r.added} flats added to ${block.name}.`);
+              setBulk({ ...bulk, perFloor: "" });
+              await load();
+            } catch (e) { onError(e.message); }
+            finally { setBulkBusy(false); }
+          };
+          return (
+            <>
+              <div className="field-grid">
+                <label>Block
+                  <select value={bulk.blockId} onChange={e => setBulk({ ...bulk, blockId: e.target.value })}>
+                    <option value="">Choose a block</option>
+                    {blocks.map(b => <option key={b.id} value={b.id}>{b.name}{b.category ? ` (${b.category})` : ""}</option>)}
+                  </select>
+                </label>
+                <label>Flats on each floor
+                  <input type="number" min="1" max="200" inputMode="numeric" value={bulk.perFloor} placeholder="e.g. 4"
+                    onChange={e => setBulk({ ...bulk, perFloor: e.target.value })} />
+                </label>
+                <label>Flat number prefix
+                  <input value={bulk.prefix} placeholder={block ? block.name.replace(/^block\s*/i, "").trim() : "e.g. A"}
+                    onChange={e => setBulk({ ...bulk, prefix: e.target.value })} />
+                </label>
+                <label>Type for all of them (optional)
+                  <select value={bulk.typeId} onChange={e => setBulk({ ...bulk, typeId: e.target.value })}>
+                    <option value="">Not set</option>
+                    {types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </label>
+              </div>
+              {block && floorList.length === 0 && <p className="sub" style={{ color: "var(--amber, #b45309)" }}>{block.name} has no floors yet. Add its floors above first.</p>}
+              {ready && <p className="sub">Will create {rows.length} flats on {floorList.length} floors: {preview}</p>}
+              <div className="actions">
+                <button className="btn" disabled={!ready} onClick={addAll}>{bulkBusy ? "Creating…" : `Create ${rows.length || ""} flats`}</button>
+              </div>
+            </>
+          );
+        })()}
       </div>
 
       <div className="card">

@@ -896,13 +896,33 @@ app.delete("/api/flat-types/:id", need("flats.manage"), wrap(async (req, res) =>
   if (used) return res.status(409).json({ error: `${used} flat(s) use this type. Move them to another type first.` });
   db.flatTypes = db.flatTypes.filter(t => t.id !== req.params.id); await saveDB(db); res.json({ ok: true });
 }));
+// Housing category of a block (a society can have EWS, LIG, MIG and HIG blocks side by side). Optional.
+const BLOCK_CATEGORIES = ["EWS", "LIG", "MIG", "HIG", "Commercial", "Other"];
+const blockCategory = (v) => {
+  const c = String(v ?? "").trim();
+  if (!c) return { value: "" };
+  return BLOCK_CATEGORIES.includes(c) ? { value: c } : { error: "Choose a valid category: EWS, LIG, MIG, HIG, Commercial or Other." };
+};
 app.post("/api/blocks", need("flats.manage"), wrap(async (req, res) => {
   const name = setupName(req.body?.name);
   if (!name) return res.status(400).json({ error: "Enter a name for the block or building, e.g. Block A." });
+  const cat = blockCategory(req.body?.category);
+  if (cat.error) return res.status(400).json({ error: cat.error });
   const db = await setupCollections();
   if (db.blocks.some(b => sameName(b.name, name))) return res.status(409).json({ error: `"${name}" already exists.` });
-  const item = { id: uid("b"), name };
+  const item = { id: uid("b"), name, category: cat.value };
   db.blocks.push(item); await saveDB(db); res.status(201).json(item);
+}));
+app.patch("/api/blocks/:id", need("flats.manage"), wrap(async (req, res) => {
+  const db = await setupCollections();
+  const block = db.blocks.find(b => b.id === req.params.id);
+  if (!block) return res.status(404).json({ error: "not found" });
+  if (req.body?.category !== undefined) {
+    const cat = blockCategory(req.body.category);
+    if (cat.error) return res.status(400).json({ error: cat.error });
+    block.category = cat.value;
+  }
+  await saveDB(db); res.json(block);
 }));
 app.delete("/api/blocks/:id", need("flats.manage"), wrap(async (req, res) => {
   const db = await setupCollections();
@@ -943,6 +963,39 @@ app.patch("/api/flats/:id/location", need("flats.manage"), wrap(async (req, res)
   if (typeId && !db.flatTypes.some(t => t.id === typeId)) return res.status(400).json({ error: "Unknown flat type." });
   Object.assign(flat, { blockId, floorId, typeId });
   await saveDB(db); res.json(flat);
+}));
+
+// Bulk add: many flats in one request, e.g. every flat of a block. Each row: { flat, blockId, floorId, typeId? }.
+// All rows are checked first. If any row is wrong or a flat number already exists, nothing is created.
+app.post("/api/flats/bulk", need("flats.manage"), wrap(async (req, res) => {
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+  if (rows.length === 0) return res.status(400).json({ error: "No flats to add." });
+  if (rows.length > 2000) return res.status(400).json({ error: "Add at most 2000 flats at a time." });
+  const db = await setupCollections();
+  const seen = new Set(db.flats.map(f => String(f.flat || "").trim().toUpperCase()));
+  const problems = [];
+  const toAdd = [];
+  rows.forEach((r, i) => {
+    const flat = String(r?.flat ?? "").trim().toUpperCase().replace(/\s+/g, "");
+    const where = `Row ${i + 1}${flat ? ` (${flat})` : ""}`;
+    if (!flat || flat.length > 20) return problems.push(`${where}: flat number is required (up to 20 characters).`);
+    if (seen.has(flat)) return problems.push(`${where}: flat ${flat} already exists.`);
+    const block = db.blocks.find(b => b.id === r.blockId);
+    if (!block) return problems.push(`${where}: choose the block.`);
+    if (!db.floors.some(f => f.id === r.floorId && f.blockId === block.id)) return problems.push(`${where}: the floor is not in ${block.name}.`);
+    const type = r.typeId ? db.flatTypes.find(t => t.id === r.typeId) : null;
+    if (r.typeId && !type) return problems.push(`${where}: unknown flat type.`);
+    seen.add(flat);
+    toAdd.push({
+      id: uid("f"), flat, config: type ? type.name : "", owner: "", ownerPhone: "", occupantType: "Vacant", tenant: "-",
+      status: VACANT_STATUSES[2], parking: `P-${flat}`,
+      blockId: block.id, floorId: r.floorId, typeId: type ? type.id : null,
+    });
+  });
+  if (problems.length) return res.status(400).json({ error: `${problems.length} row(s) need fixing, nothing was added. ${problems.slice(0, 5).join(" ")}${problems.length > 5 ? " …" : ""}`, problems: problems.slice(0, 50) });
+  db.flats.push(...toAdd);
+  await saveDB(db);
+  res.status(201).json({ added: toAdd.length });
 }));
 
 // ---------- RWA dues (record / payment / receipt / reminders) ----------
