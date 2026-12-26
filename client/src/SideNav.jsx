@@ -22,6 +22,9 @@ const GROUPS = [
   ] },
   { heading: "Flats / Inventory", items: [
     { label: "Flats", tab: "Flats setup", needs: "flats.manage" },
+    { label: "Flat types", tab: "Flats setup", anchor: "flat-types", needs: "flats.manage" },
+    { label: "Blocks and buildings", tab: "Flats setup", anchor: "blocks-buildings", needs: "flats.manage" },
+    { label: "Bulk flat add", tab: "Flats setup", anchor: "bulk-flats", needs: "flats.manage" },
   ] },
   { heading: "Work", items: [
     { label: "Complaints", tab: "Complaints", badge: "complaints" },

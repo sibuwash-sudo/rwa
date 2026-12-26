@@ -54,7 +54,7 @@ export default function FlatSetup({ onError }) {
         <div className="stat"><div className="num">{placed} / {flats.length}</div><div className="label">Flats placed</div></div>
       </div>
 
-      <div className="card">
+      <div className="card" id="flat-types">
         <h2>Flat types</h2>
         <p className="sub">The kinds of flat in the society, for example 1 BHK, 2 BHK, 3 BHK or a shop.</p>
         <div className="actions" style={{ marginTop: 0 }}>
@@ -73,7 +73,7 @@ export default function FlatSetup({ onError }) {
         </div>
       </div>
 
-      <div className="card">
+      <div className="card" id="blocks-buildings">
         <h2>Blocks and buildings</h2>
         <p className="sub">Each block or building of the society, for example Block A or Tower 2.</p>
         <div className="setup-row">
@@ -155,7 +155,7 @@ export default function FlatSetup({ onError }) {
         ))}
       </div>
 
-      <div className="card">
+      <div className="card" id="bulk-flats">
         <h2>Add all flats of a block at once</h2>
         <p className="sub">Floors must be added to the block first. Each floor gets the same number of flats, numbered from the prefix. Flats are created as vacant; owner, tenant and status can be filled in afterwards.</p>
         {(() => {
