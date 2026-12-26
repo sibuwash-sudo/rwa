@@ -23,6 +23,7 @@ export default function PropertyRequests({ onError }) {
         <div className="item" key={r.id}>
           <div className="item-head"><h3>{r.name} · Flat {r.flat}</h3><span className="pill med">{KIND[r.kind] || r.kind}</span></div>
           {r.occupancy && <div className="meta">{r.occupancy}</div>}
+          {r.remindedAt && <div className="meta" style={{ color: "var(--teal-dark)" }}>Member reminded you on {new Date(r.remindedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</div>}
           <div className="actions" style={{ marginTop: 8 }}>
             <button className="btn small" disabled={busy === r.id} onClick={() => act(r, "approve")}>Approve ✓</button>
             <button className="btn small secondary" disabled={busy === r.id} onClick={() => act(r, "reject")}>Reject</button>

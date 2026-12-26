@@ -882,3 +882,46 @@ test("maintenance by category: committee sets rates; flat shows its category and
   const again = await committee.req("POST", "/api/dues/monthly", {});
   assert.equal(again.data.created, 0, "running again creates nothing new");
 });
+
+test("add property dates: shown from the registry; a change is only a request until the committee approves; reminders once in 24 hours", async () => {
+  const committee = await login(...USERS.committee);
+  const jp = jar();
+  await googleSignIn(jp, "property-user");
+  const flats = await committee.req("GET", "/api/flats");
+  const c802 = flats.data.find(f => f.flat === "C-802");
+  assert.ok(c802, "C-802 is in the registry");
+  assert.equal((await committee.req("PATCH", `/api/flats/${c802.id}/dates`, { allotmentDate: "2020-01-10", possessionDate: "2021-03-01" })).status, 200);
+  const look = await jp.go("GET", "/api/property/lookup?flat=C-802");
+  assert.equal(look.data.allotmentDate, "2020-01-10", "allotment date is shown");
+  assert.equal(look.data.possessionDate, "2021-03-01", "possession date is shown");
+
+  assert.equal((await jp.go("POST", "/api/property/date-requests", { flat: "C-802", allotmentDate: "2021-05-01", possessionDate: "2021-01-01" })).status, 400, "possession cannot be before allotment");
+  assert.equal((await jp.go("POST", "/api/property/date-requests", { flat: "D-1101", allotmentDate: "2020-01-01", possessionDate: "2021-01-01" })).status, 403, "only flats on the account");
+  const sent = await jp.go("POST", "/api/property/date-requests", { flat: "C-802", allotmentDate: "2020-02-01", possessionDate: "2021-02-01" });
+  assert.equal(sent.status, 201);
+  assert.equal((await jp.go("POST", "/api/property/date-requests", { flat: "C-802", allotmentDate: "2020-03-01", possessionDate: "2021-03-01" })).status, 409, "one pending change per flat");
+  assert.equal((await jp.go("GET", "/api/property/lookup?flat=C-802")).data.allotmentDate, "2020-01-10", "not changed until approved");
+
+  const mine = await jp.go("GET", "/api/property/my-requests");
+  assert.ok(mine.data.dateRequests.some(r => r.id === sent.data.id), "the member sees the pending change");
+  assert.equal((await jp.go("POST", `/api/property/date-requests/${sent.data.id}/remind`, {})).status, 200, "first reminder is accepted");
+  const again = await jp.go("POST", `/api/property/date-requests/${sent.data.id}/remind`, {});
+  assert.equal(again.status, 429, "a second reminder within 24 hours is refused");
+  assert.ok(again.data.nextAt, "the member is told when to remind again");
+
+  const queue = await committee.req("GET", "/api/property/date-requests");
+  const item = queue.data.find(r => r.id === sent.data.id);
+  assert.ok(item, "committee sees the request");
+  assert.equal(item.current.allotmentDate, "2020-01-10");
+  assert.equal(item.requested.allotmentDate, "2020-02-01");
+  assert.ok(item.remindedAt, "committee sees the reminder");
+
+  assert.equal((await committee.req("POST", `/api/property/date-requests/${sent.data.id}/approve`, {})).status, 200);
+  assert.equal((await jp.go("GET", "/api/property/lookup?flat=C-802")).data.allotmentDate, "2020-02-01", "approved dates apply");
+  assert.equal((await committee.req("POST", `/api/property/date-requests/${sent.data.id}/reject`, {})).status, 409, "a decided request cannot be decided again");
+
+  const pr = await jp.go("POST", "/api/property/requests", { kind: "tenant", flat: "A-101" });
+  assert.equal(pr.status, 201);
+  assert.equal((await jp.go("POST", `/api/property/requests/${pr.data.id}/remind`, {})).status, 200);
+  assert.equal((await jp.go("POST", `/api/property/requests/${pr.data.id}/remind`, {})).status, 429);
+});

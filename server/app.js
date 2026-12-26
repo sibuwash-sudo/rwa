@@ -1436,6 +1436,95 @@ app.post("/api/dues/monthly", need("dues.manage"), wrap(async (req, res) => {
 // Also checked every hour, so dues appear on the 1st even when nobody opens the committee screen.
 setInterval(() => { runMonthlyDues().catch(e => console.error("Monthly dues:", e.message)); }, 60 * 60 * 1000).unref();
 
+// ---------- add property: dates, change requests and reminders ----------
+// A member sees the flat's allotment and possession dates. Changing them only sends a request to the committee.
+// A member can remind the committee about a pending request once every 24 hours.
+const REMIND_EVERY_MS = 24 * 60 * 60 * 1000;
+const onAccount = (me, flat) => flatKey(me?.flat) === flat || (me?.properties || []).some(p => flatKey(p.flat) === flat);
+const dateOrderError = (a, p) => (a.value && p.value && p.value < a.value) ? "Possession date cannot be before the allotment date." : null;
+// Reminders: the member's own pending request; at most one every 24 hours.
+function remindRequest(db, list, req, res) {
+  const item = (db[list] || []).find(r => r.id === req.params.id);
+  if (!item || item.userId !== req.user.id) return res.status(404).json({ error: "not found" });
+  if (item.status !== "pending") return res.status(409).json({ error: "This request is already decided." });
+  const last = item.lastRemindedAt ? Date.parse(item.lastRemindedAt) : 0;
+  if (last && Date.now() - last < REMIND_EVERY_MS) {
+    const nextAt = new Date(last + REMIND_EVERY_MS).toISOString();
+    return res.status(429).json({ error: "You can remind the committee once every 24 hours.", nextAt });
+  }
+  item.lastRemindedAt = new Date().toISOString();
+  item.reminders = (item.reminders || 0) + 1;
+  return null;
+}
+app.get("/api/property/my-requests", wrap(async (req, res) => {
+  if (!propertyAccount(req.user)) return res.status(403).json({ error: "The committee does not add properties here." });
+  const db = await loadDB();
+  const mine = (list) => (db[list] || []).filter(r => r.userId === req.user.id && r.status === "pending")
+    .map(r => ({ id: r.id, flat: r.flat, kind: r.kind || "", requestedAt: r.requestedAt, lastRemindedAt: r.lastRemindedAt || null,
+      allotmentDate: r.allotmentDate, possessionDate: r.possessionDate }));
+  res.json({ requests: mine("propertyRequests"), dateRequests: mine("dateRequests") });
+}));
+app.post("/api/property/requests/:id/remind", wrap(async (req, res) => {
+  const db = await loadDB();
+  const blocked = remindRequest(db, "propertyRequests", req, res);
+  if (blocked !== null) return blocked;
+  await saveDB(db); res.json({ ok: true });
+}));
+app.post("/api/property/date-requests", wrap(async (req, res) => {
+  if (!propertyAccount(req.user)) return res.status(403).json({ error: "The committee does not add properties here." });
+  const flat = flatKey(req.body?.flat);
+  const a = isoDate(req.body?.allotmentDate), p = isoDate(req.body?.possessionDate);
+  if (a.error) return res.status(400).json({ error: `Allotment date: ${a.error}` });
+  if (p.error) return res.status(400).json({ error: `Possession date: ${p.error}` });
+  const order = dateOrderError(a, p);
+  if (order) return res.status(400).json({ error: order });
+  const db = await loadDB(); db.dateRequests ||= [];
+  const me = (db.users || []).find(u => u.id === req.user.id);
+  const f = flat && registryFlat(db, flat);
+  if (!me || !f) return res.status(400).json({ error: `Flat ${flat || ""} is not in the society's list.` });
+  if (!onAccount(me, flat)) return res.status(403).json({ error: `Flat ${flat} is not on your account.` });
+  if (db.dateRequests.some(r => r.userId === me.id && r.flat === flat && r.status === "pending")) return res.status(409).json({ error: `You already sent a date change for flat ${flat}. Wait for the committee.` });
+  const item = { id: uid("dr"), userId: me.id, name: me.name, flat, allotmentDate: a.value, possessionDate: p.value,
+    status: "pending", requestedAt: new Date().toISOString(), lastRemindedAt: null, reminders: 0 };
+  db.dateRequests.push(item); await saveDB(db);
+  res.status(201).json({ ok: true, id: item.id });
+}));
+app.get("/api/property/date-requests", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  res.json((db.dateRequests || []).filter(r => r.status === "pending").map(r => {
+    const f = registryFlat(db, r.flat);
+    return { id: r.id, name: r.name, flat: r.flat,
+      current: { allotmentDate: f?.allotmentDate || "", possessionDate: f?.possessionDate || "" },
+      requested: { allotmentDate: r.allotmentDate || "", possessionDate: r.possessionDate || "" },
+      requestedAt: r.requestedAt, remindedAt: r.lastRemindedAt || null };
+  }));
+}));
+app.post("/api/property/date-requests/:id/approve", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.dateRequests || []).find(r => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (item.status !== "pending") return res.status(409).json({ error: "This request is already decided." });
+  const f = registryFlat(db, item.flat);
+  if (!f) return res.status(409).json({ error: "The flat is no longer in the list." });
+  Object.assign(f, { allotmentDate: item.allotmentDate || null, possessionDate: item.possessionDate || null });
+  Object.assign(item, { status: "approved", decidedBy: req.user.username, decidedAt: new Date().toISOString() });
+  await saveDB(db); res.json({ ok: true });
+}));
+app.post("/api/property/date-requests/:id/reject", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.dateRequests || []).find(r => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (item.status !== "pending") return res.status(409).json({ error: "This request is already decided." });
+  Object.assign(item, { status: "rejected", decidedBy: req.user.username, decidedAt: new Date().toISOString() });
+  await saveDB(db); res.json({ ok: true });
+}));
+app.post("/api/property/date-requests/:id/remind", wrap(async (req, res) => {
+  const db = await loadDB();
+  const blocked = remindRequest(db, "dateRequests", req, res);
+  if (blocked !== null) return blocked;
+  await saveDB(db); res.json({ ok: true });
+}));
+
 module.exports = app;
 
 // ---------- family members: the flat's owner account approves or rejects ----------
@@ -1543,7 +1632,7 @@ app.get("/api/property/lookup", wrap(async (req, res) => {
   const flat = flatKey(req.query.flat);
   const f = flat && registryFlat(db, flat);
   if (!f) return res.json({ found: false, flat, committee: committeeContacts(db) });
-  res.json({ found: true, flat: f.flat, society: societyNames(db)[0] || "", block: blockName(db, f), floor: floorLabel(db, f), type: typeName(db, f), category: flatCategory(db, f), maintenance: maintenanceRates(db)[flatCategory(db, f)] ?? null });
+  res.json({ found: true, flat: f.flat, society: societyNames(db)[0] || "", block: blockName(db, f), floor: floorLabel(db, f), type: typeName(db, f), category: flatCategory(db, f), maintenance: maintenanceRates(db)[flatCategory(db, f)] ?? null, allotmentDate: f.allotmentDate || "", possessionDate: f.possessionDate || "" });
 }));
 app.post("/api/property/requests", wrap(async (req, res) => {
   if (!propertyAccount(req.user)) return res.status(403).json({ error: "The committee does not add properties here." });
@@ -1567,7 +1656,7 @@ app.post("/api/property/requests", wrap(async (req, res) => {
 app.get("/api/property/requests", need("users.manage"), wrap(async (req, res) => {
   const db = await loadDB();
   res.json((db.propertyRequests || []).filter(r => r.status === "pending")
-    .map(r => ({ id: r.id, name: r.name, flat: r.flat, kind: r.kind, occupancy: r.occupancy ? OCCUPANCY[r.occupancy]?.label || "" : "", requestedAt: r.requestedAt })));
+    .map(r => ({ id: r.id, name: r.name, flat: r.flat, kind: r.kind, occupancy: r.occupancy ? OCCUPANCY[r.occupancy]?.label || "" : "", requestedAt: r.requestedAt, remindedAt: r.lastRemindedAt || null })));
 }));
 app.post("/api/property/requests/:id/approve", need("users.manage"), wrap(async (req, res) => {
   const db = await loadDB();

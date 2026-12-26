@@ -490,3 +490,8 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 
 /* Dues search: full width above the list. */
 .dues-search { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; font: inherit; margin: 6px 0 4px; }
+
+/* Dashboard figures are buttons that jump to their section. */
+.stat-link { cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; display: block; }
+.stat-link:hover { border-color: var(--teal); }
+.stat-link .num, .stat-link .label { display: block; }

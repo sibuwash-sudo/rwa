@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import OwnerInvites from "./OwnerInvites.jsx";
 import PropertyRequests from "./PropertyRequests.jsx";
+import DateRequests from "./DateRequests.jsx";
 
 // Committee approvals: people who signed up with Google wait here until a committee member
 // gives them a role (and flat), which also marks them verified. The server enforces users.manage.
@@ -124,6 +125,7 @@ export default function Approvals({ me, onError }) {
 
       <OwnerInvites onError={onError} />
       <PropertyRequests onError={onError} />
+      <DateRequests onError={onError} />
 
       <div className="card">
         <div className="item-head">
