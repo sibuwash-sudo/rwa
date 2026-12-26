@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
+import OwnerInvites from "./OwnerInvites.jsx";
+import OwnerRecords from "./OwnerRecords.jsx";
 
 // Committee approvals: people who signed up with Google wait here until a committee member
 // gives them a role (and flat), which also marks them verified. The server enforces users.manage.
@@ -7,6 +9,7 @@ const REFRESH_MS = 15000;
 const ROLE_OPTIONS = [
   { id: "owner", label: "Flat owner" },
   { id: "tenant", label: "Tenant" },
+  { id: "manager", label: "Manager of a flat" },
   { id: "service_provider", label: "Service provider" },
   { id: "gig_worker", label: "Guard / gig worker" },
   { id: "rwa_admin", label: "RWA committee & office" },
@@ -17,10 +20,10 @@ const fmt = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeri
 function PendingCard({ person, isSuper, onDone, onError }) {
   const claim = person.claim;
   const ownerClaim = claim?.kind === "owner";
-  const [role, setRole] = useState(ownerClaim ? "owner" : "");
+  const [role, setRole] = useState(ownerClaim ? "owner" : claim?.kind === "manager" ? "manager" : "");
   const [flat, setFlat] = useState(claim?.flat || "");
   const [busy, setBusy] = useState(false);
-  const needsFlat = role === "owner" || role === "tenant";
+  const needsFlat = role === "owner" || role === "tenant" || role === "manager";
   const options = isSuper ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }] : ROLE_OPTIONS;
 
   const approve = async () => {
@@ -45,12 +48,13 @@ function PendingCard({ person, isSuper, onDone, onError }) {
       {ownerClaim && !claim.fromFamily && <div className="meta"><b>Says they own flat {claim.flat}</b> · {claim.occupancy}. Check the flat is theirs, then approve. A flat can have only one owner account.</div>}
       {ownerClaim && claim.fromFamily && <div className="meta"><b>Family member of flat {claim.flat}</b>, which has no owner account yet · {claim.occupancy}. Approving makes them the flat's owner.</div>}
       {claim && claim.kind === "family" && <div className="meta">Family member claim for flat {claim.flat}. The owner's account decides this one.</div>}
+      {claim && claim.kind === "manager" && <div className="meta"><b>Manager of flat {claim.flat}</b>. Approve only if the owner has asked for this person to look after the flat.</div>}
       <div className="actions" style={{ marginTop: 10 }}>
         <select value={role} onChange={e => setRole(e.target.value)} aria-label="Role to give">
           <option value="">Choose a role…</option>
           {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
-        {needsFlat && <input placeholder="Flat (e.g. A-103) *" value={flat} readOnly={ownerClaim} onChange={e => setFlat(e.target.value)} />}
+        {needsFlat && <input placeholder="Flat (e.g. A-103) *" value={flat} readOnly={!!claim} onChange={e => setFlat(e.target.value)} />}
         <button className="btn small" disabled={busy || !role || (needsFlat && !flat.trim())} onClick={approve}>Approve ✓</button>
         <button className="btn small secondary" disabled={busy} onClick={reject}>Reject</button>
       </div>
@@ -117,6 +121,9 @@ export default function Approvals({ me, onError }) {
         {list && list.map(p => <PendingCard key={p.id} person={p} isSuper={isSuper} onDone={done} onError={onError} />)}
         {list && list.length === 0 && <div className="empty">{searching ? `Nobody waiting matches "${query.trim()}".` : "Nobody is waiting for approval."}</div>}
       </div>
+
+      <OwnerInvites onError={onError} />
+      <OwnerRecords onError={onError} />
 
       <div className="card">
         <div className="item-head">

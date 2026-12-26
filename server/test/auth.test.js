@@ -29,6 +29,9 @@ const fakeIdentity = (code) => ({
   "claim-family-2": { sub: "g-claim-family-2", email: "family.two@gmail.com", email_verified: true, name: "Family Two" },
   "claim-family-3": { sub: "g-claim-family-3", email: "family.three@gmail.com", email_verified: true, name: "Family Three" },
   "claim-waiting": { sub: "g-claim-waiting", email: "waiting.member@gmail.com", email_verified: true, name: "Waiting Member" },
+  "invited-owner": { sub: "g-inv-1", email: "invited.owner@gmail.com", email_verified: true, name: "Invited Owner" },
+  "invite-wrong": { sub: "g-inv-2", email: "someone.else@gmail.com", email_verified: true, name: "Someone Else" },
+  "manager-claim": { sub: "g-mgr-1", email: "manager.person@gmail.com", email_verified: true, name: "Manager Person" },
 }[code]);
 function fakeIdToken(claims) {
   const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -700,4 +703,82 @@ test("a member who signed up before the flat question can name a flat; it is not
   assert.equal(asCommittee.status, 200);
   assert.equal(asCommittee.data.user.flat, "-", "a committee role never gets a flat from the claim");
   assert.equal((await committee.req("POST", "/api/claim", { kind: "owner", flat: "B-505", occupancy: "vacant" })).status, 403, "only waiting members use this");
+});
+
+// Same as googleSignIn, but the sign-in starts from an invitation link.
+async function googleSignInWith(j, code, query) {
+  const start = await j.go("GET", `/api/auth/google/start${query || ""}`);
+  const u = new URL(start.location);
+  return j.go("GET", `/api/auth/google/callback?code=${code}&state=${u.searchParams.get("state")}`);
+}
+
+test("committee invites an owner: only that Google email can accept, once; the mobile and email entered become approved", async () => {
+  const committee = await login(...USERS.committee);
+  const bad = await committee.req("POST", "/api/invites", { flat: "D-1101", name: "X", email: "not-an-email", phone: "9876500051", occupancy: "rented" });
+  assert.equal(bad.status, 400);
+  const sent = await committee.req("POST", "/api/invites", { flat: "d-1101", name: "Invited Owner", email: "Invited.Owner@gmail.com", phone: "9876500051", occupancy: "rented" });
+  assert.equal(sent.status, 201);
+  const token = sent.data.link.split("invite=")[1];
+  assert.ok(token && token.length > 20, "a link with a token");
+  assert.equal((await committee.req("POST", "/api/invites", { flat: "D-1101", name: "Again", email: "again@gmail.com", phone: "9876500052", occupancy: "rented" })).status, 409, "one waiting invite per flat");
+
+  const jw = jar();
+  const wrong = await googleSignInWith(jw, "invite-wrong", `?invite=${token}`);
+  assert.equal(wrong.location, "/login?error=invite_email", "a different Google email cannot use the invite");
+
+  const jo = jar();
+  const right = await googleSignInWith(jo, "invited-owner", `?invite=${token}`);
+  assert.equal(right.location, "/app");
+  const me = await jo.go("GET", "/api/auth/me");
+  assert.equal(me.data.user.role, "owner");
+  assert.equal(me.data.user.flat, "D-1101");
+  assert.equal(me.data.user.verified, true);
+  assert.equal(me.data.user.ownerStatus, "approved", "invited owners are approved at once");
+  assert.equal((await jo.go("GET", "/api/dues")).status, 200);
+  const flats = await committee.req("GET", "/api/flats");
+  const d1101 = flats.data.find(f => f.flat === "D-1101");
+  assert.equal(d1101.owner, "Invited Owner");
+  assert.equal(d1101.occupantType, "Tenant");
+  const list = await committee.req("GET", "/api/invites");
+  assert.equal(list.data.find(i => i.flat === "D-1101").status, "accepted");
+
+  const again = await googleSignInWith(jar(), "invite-wrong", `?invite=${token}`);
+  assert.equal(again.location, "/login?error=invite_invalid", "a used link is refused");
+});
+
+test("an owner approved by the committee waits: no records until the committee shows them", async () => {
+  const committee = await login(...USERS.committee);
+  const waiting = await committee.req("GET", "/api/owner-records/pending");
+  const mine = waiting.data.find(p => p.name === "Claim Owner");
+  assert.ok(mine, "approved owner is listed for records");
+  const jo = jar();
+  await googleSignIn(jo, "claim-owner");
+  assert.equal((await jo.go("GET", "/api/dues")).status, 403, "no dues while records are waiting");
+  assert.equal((await jo.go("GET", "/api/family-requests")).status, 403);
+  const preview = await jo.go("GET", "/api/owner-preview");
+  assert.equal(preview.status, 200);
+  assert.equal(preview.data.flat, "C-701");
+  assert.equal((await committee.req("POST", `/api/owner-records/${mine.id}/show`, {})).status, 200);
+  assert.equal((await jo.go("GET", "/api/dues")).status, 200, "records open after the committee shows them");
+  assert.equal((await jo.go("GET", "/api/owner-preview")).status, 403);
+  assert.equal((await committee.req("POST", `/api/owner-records/${mine.id}/show`, {})).status, 409);
+});
+
+test("a manager claim goes to the committee and gives owner-level access to the flat, not family approval rights", async () => {
+  const jm = jar();
+  await googleSignIn(jm, "manager-claim");
+  const r = await jm.go("POST", "/api/auth/google/complete", { name: "Manager Person", phone: "9876500061", kind: "manager", flat: "C-802" });
+  assert.equal(r.status, 201);
+  const committee = await login(...USERS.committee);
+  const mine = (await committee.req("GET", "/api/approvals")).data.pending.find(p => p.name === "Manager Person");
+  assert.equal(mine.claim.kind, "manager");
+  const ok = await committee.req("POST", `/api/approvals/${mine.id}/approve`, { role: "manager" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.user.role, "manager");
+  assert.equal(ok.data.user.flat, "C-802");
+  const after = await jm.go("GET", "/api/auth/me");
+  assert.equal(after.data.user.role, "manager");
+  assert.ok(after.data.permissions.includes("dues.read.own"));
+  assert.ok(after.data.permissions.includes("visitors.create"));
+  assert.equal((await jm.go("GET", "/api/family-requests")).status, 403, "managers do not decide family members");
 });

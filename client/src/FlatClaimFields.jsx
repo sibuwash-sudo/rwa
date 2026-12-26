@@ -4,6 +4,7 @@
 export const CLAIM_KINDS = [
   ["owner", "I own this flat"],
   ["family", "I am a family member of the flat owner"],
+  ["manager", "I look after this flat for the owner (manager)"],
   ["none", "Neither. I only want to read notices for now"],
 ];
 export const OCCUPANCY_CHOICES = [["self", "Lived in by me"], ["rented", "Rented out"], ["vacant", "Kept empty"]];
@@ -22,13 +23,14 @@ export function claimReady(value, flats) {
   if (value.kind === "none") return true;
   const f = flatInfo(flats, value.flat);
   if (!f) return false;
+  if (value.kind === "manager") return true;
   if (value.kind === "owner" && f.hasOwner) return false;
   return !needsOccupancy(value, flats) || !!value.occupancy;
 }
 
 export default function FlatClaimFields({ value, onChange, flats, kinds = CLAIM_KINDS }) {
   const info = flatInfo(flats, value.flat);
-  const showFlat = value.kind === "owner" || value.kind === "family";
+  const showFlat = value.kind === "owner" || value.kind === "family" || value.kind === "manager";
   return (
     <>
       <fieldset className="choice-set">
@@ -49,6 +51,7 @@ export default function FlatClaimFields({ value, onChange, flats, kinds = CLAIM_
           {flats.length === 0 && <span className="sub">The flat list could not be loaded. Try again in a moment.</span>}
           {info && value.kind === "owner" && info.hasOwner && <span className="sub">This flat already has an owner account. If you are a family member, choose “I am a family member of the flat owner”.</span>}
           {info && value.kind === "family" && info.hasOwner && <span className="sub">The flat's owner account approves you. The committee does not.</span>}
+          {value.kind === "manager" && <span className="sub">The RWA office approves managers. The flat's owner stays the owner.</span>}
           {info && value.kind === "family" && !info.hasOwner && <span className="sub">This flat has no owner account yet, so the RWA office will approve you as the owner. Answer the question below.</span>}
         </label>
       )}

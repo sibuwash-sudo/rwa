@@ -8,6 +8,7 @@ const ROLE_OPTIONS = [
   { id: "secretary", label: "Secretary (permissions set by super admin)" },
   { id: "owner", label: "Flat owner" },
   { id: "tenant", label: "Tenant" },
+  { id: "manager", label: "Manager of a flat" },
   { id: "service_provider", label: "Service provider" },
   { id: "gig_worker", label: "Guard / gig worker" },
   { id: "visitor", label: "Registered member (not verified)" },
