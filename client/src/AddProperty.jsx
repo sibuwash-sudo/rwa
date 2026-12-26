@@ -57,12 +57,12 @@ export default function AddProperty({ user, onError }) {
           </label>
 
           {look?.found && (
-            <div className="item">
+            <div className="item full">
               <div className="meta"><b>Block:</b> {look.block || "—"} · <b>Floor:</b> {look.floor || "—"} · <b>Type:</b> {look.type || "—"}</div>
             </div>
           )}
           {look && !look.found && (
-            <div className="error" role="alert">
+            <div className="error full" role="alert">
               ⚠️ Flat {look.flat} is not added by the society yet. Please contact the RWA members:
               <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
                 {look.committee.length === 0 && <li>The RWA office (no contact recorded yet)</li>}
@@ -74,7 +74,7 @@ export default function AddProperty({ user, onError }) {
           )}
 
           {look?.found && (
-            <fieldset className="choice-set">
+            <fieldset className="choice-set full">
               <legend>How are you linked to this flat?</legend>
               {RELATIONS.map(([v, l]) => (
                 <label className="choice" key={v}>
@@ -84,7 +84,7 @@ export default function AddProperty({ user, onError }) {
             </fieldset>
           )}
           {look?.found && kind === "owner" && (
-            <fieldset className="choice-set">
+            <fieldset className="choice-set full">
               <legend>Is the flat…</legend>
               {OCC.map(([v, l]) => (
                 <label className="choice" key={v}>
@@ -93,7 +93,7 @@ export default function AddProperty({ user, onError }) {
               ))}
             </fieldset>
           )}
-          {look?.found && <button className="btn small" type="submit" disabled={busy || !ready}>{busy ? "Sending…" : "Send to RWA committee"}</button>}
+          {look?.found && <button className="btn small full" type="submit" disabled={busy || !ready}>{busy ? "Sending…" : "Send to RWA committee"}</button>}
         </form>
       )}
       {user.properties?.length > 0 && (
