@@ -32,6 +32,7 @@ const fakeIdentity = (code) => ({
   "invited-owner": { sub: "g-inv-1", email: "invited.owner@gmail.com", email_verified: true, name: "Invited Owner" },
   "invite-wrong": { sub: "g-inv-2", email: "someone.else@gmail.com", email_verified: true, name: "Someone Else" },
   "manager-claim": { sub: "g-mgr-1", email: "manager.person@gmail.com", email_verified: true, name: "Manager Person" },
+  "property-user": { sub: "g-prop-1", email: "property.user@gmail.com", email_verified: true, name: "Property User" },
 }[code]);
 function fakeIdToken(claims) {
   const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -781,4 +782,48 @@ test("a manager claim goes to the committee and gives owner-level access to the 
   assert.ok(after.data.permissions.includes("dues.read.own"));
   assert.ok(after.data.permissions.includes("visitors.create"));
   assert.equal((await jm.go("GET", "/api/family-requests")).status, 403, "managers do not decide family members");
+});
+
+test("add property: flat must be in the registry (else committee contacts); block and floor shown; committee approves; account switches between flats", async () => {
+  const jp = jar();
+  await googleSignIn(jp, "property-user");
+  assert.equal((await jp.go("POST", "/api/auth/google/complete", { name: "Property User", phone: "9876500071" })).status, 201);
+  const choices = await jp.go("GET", "/api/property/choices");
+  assert.equal(choices.status, 200);
+  assert.ok(choices.data.flats.includes("D-1101"), "dropdown lists flats the society added");
+  assert.equal(choices.data.societies.length, 1);
+  const found = await jp.go("GET", "/api/property/lookup?flat=d-1101");
+  assert.equal(found.data.found, true);
+  assert.equal(found.data.flat, "D-1101");
+  const missing = await jp.go("GET", "/api/property/lookup?flat=ZZ-404");
+  assert.equal(missing.data.found, false);
+  assert.ok(Array.isArray(missing.data.committee) && missing.data.committee.length > 0, "committee contacts shown");
+  assert.equal((await jp.go("POST", "/api/property/requests", { kind: "owner", flat: "ZZ-404", occupancy: "self" })).status, 400);
+  assert.equal((await jp.go("POST", "/api/property/requests", { kind: "owner", flat: "A-103", occupancy: "self" })).status, 409, "A-103 has an owner");
+  const sent = await jp.go("POST", "/api/property/requests", { kind: "owner", flat: "C-802", occupancy: "vacant" });
+  assert.equal(sent.status, 201);
+  assert.equal((await jp.go("POST", "/api/property/requests", { kind: "owner", flat: "C-802", occupancy: "vacant" })).status, 409, "no duplicate request");
+
+  const committee = await login(...USERS.committee);
+  const list = await committee.req("GET", "/api/property/requests");
+  const mine = list.data.find(r => r.flat === "C-802" && r.name === "Property User");
+  assert.ok(mine, "committee sees the request");
+  assert.equal((await committee.req("POST", `/api/property/requests/${sent.data.id}/approve`, {})).status, 200);
+
+  const me = await jp.go("GET", "/api/auth/me");
+  assert.equal(me.data.user.flat, "C-802", "first approved flat becomes the main flat");
+  assert.equal(me.data.user.role, "owner");
+  assert.equal(me.data.user.ownerStatus, "pending", "owner records wait for the committee, as for any owner");
+  assert.deepEqual(me.data.user.properties, ["C-802"]);
+
+  const tenantReq = await jp.go("POST", "/api/property/requests", { kind: "tenant", flat: "B-402" });
+  assert.equal(tenantReq.status, 201);
+  assert.equal((await committee.req("POST", `/api/property/requests/${tenantReq.data.id}/approve`, {})).status, 200);
+  const after = await jp.go("GET", "/api/auth/me");
+  assert.deepEqual(after.data.user.properties, ["C-802", "B-402"]);
+  assert.equal(after.data.user.flat, "C-802", "adding a flat does not change the active one");
+  assert.equal((await jp.go("POST", "/api/property/switch", { flat: "B-402" })).status, 200);
+  assert.equal((await jp.go("GET", "/api/auth/me")).data.user.flat, "B-402", "switched flat applies at once");
+  assert.equal((await jp.go("POST", "/api/property/switch", { flat: "A-101" })).status, 403, "only flats on the account");
+  assert.equal((await committee.req("GET", "/api/property/choices")).status, 403, "the committee does not add properties");
 });
