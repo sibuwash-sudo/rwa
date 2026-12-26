@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { api } from "./api.js";
-import { startPayment } from "./upi.js";
+import { startPayment, upiLink } from "./upi.js";
 import { downloadXlsx, downloadPdf, pendencySummary, flatSummary } from "./reportFiles.js";
 
 // Owner's home: a summary of the unpaid dues, one line per flat (Flat No., Block, Due Duration, Total Due).
@@ -23,9 +24,25 @@ function FileIcon({ kind }) {
 export default function OwnerDues({ onOpen, onError }) {
   const [sum, setSum] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState(null);
   useEffect(() => {
     api.myDuesSummary().then(setSum).catch(e => onError(e.message));
   }, []);
+  // QR code for the total due: scanning it with any UPI app opens a payment of that amount to the society.
+  useEffect(() => {
+    if (!sum) return;
+    const total = sum.flats.reduce((t, f) => t + f.dues.reduce((u, d) => u + d.balance, 0), 0);
+    if (total <= 0) { setQr(null); return; }
+    let cancelled = false;
+    api.paymentInfo().then(async info => {
+      if (!info.upiId) { if (!cancelled) setQr(null); return; }
+      const link = upiLink({ upiId: info.upiId, payee: info.payee || sum.society || "Society", amount: total,
+        note: `RWA maintenance ${sum.flats.map(f => f.flat).join(" ")}`.slice(0, 80), ref: `RWA${Date.now()}` });
+      const url = await QRCode.toDataURL(link, { margin: 1, width: 240, errorCorrectionLevel: "M" });
+      if (!cancelled) setQr({ url, total });
+    }).catch(() => { if (!cancelled) setQr(null); });
+    return () => { cancelled = true; };
+  }, [sum]);
   if (!sum) return <div className="card" id="owner-dues"><h2>Your dues</h2><div className="empty">Loading…</div></div>;
 
   // Unpaid dues of every flat on the account, as rows for the summary.
@@ -55,10 +72,20 @@ export default function OwnerDues({ onOpen, onError }) {
   return (
     <div className="card" id="owner-dues">
       <h2>Your dues</h2>
-      <p className="sub">{count === 0
-        ? (flatCount > 1 ? `No dues pending for your ${flatCount} flats.` : "No dues pending for your flat.")
-        : `${rupees(s.total)} pending on ${count} ${count === 1 ? "due" : "dues"}${flatCount > 1 ? ` across ${flatCount} flats` : ""}.`}</p>
-      {count > 0 && <p className="sub" style={{ marginTop: -8, marginBottom: 10 }}><b>Pending period:</b> {s.period}</p>}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <p className="sub">{count === 0
+            ? (flatCount > 1 ? `No dues pending for your ${flatCount} flats.` : "No dues pending for your flat.")
+            : `${rupees(s.total)} pending on ${count} ${count === 1 ? "due" : "dues"}${flatCount > 1 ? ` across ${flatCount} flats` : ""}.`}</p>
+          {count > 0 && <p className="sub" style={{ marginTop: -8, marginBottom: 10 }}><b>Pending period:</b> {s.period}</p>}
+        </div>
+        {qr && count > 0 && (
+          <div style={{ textAlign: "center" }}>
+            <img src={qr.url} alt={`UPI QR code to pay ${rupees(qr.total)}`} width={120} height={120} style={{ borderRadius: 8, border: "1px solid #e5ece9" }} />
+            <div style={{ fontSize: 12, color: "#0f766e", fontWeight: 700, marginTop: 4 }}>Scan to pay {rupees(qr.total)}</div>
+          </div>
+        )}
+      </div>
 
       {count > 0 && (
         <div className="table-wrap dues-breakup">
