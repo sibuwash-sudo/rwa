@@ -80,3 +80,14 @@ SEO and the public landing page: see [`docs/SEO.md`](docs/SEO.md). The original 
 - The production build caches the mobile shell and static assets for offline reopening. API responses and session data are not cached by the service worker.
 - The original public website remains at `/welcome`; the existing full dashboard remains at `/app`.
 - The branch workflow `.github/workflows/mobile-demo-pages.yml` builds the anonymous demo for GitHub Pages at `/rwa/mobile/`. It does not use a backend or process real payments.
+
+## Android APK
+
+The Android app uses Capacitor and bundles the resident demo, so it opens without signing in and works offline. It is a debug-signed sideload build for Android 7.0 and later; it is not a Play Store release. Demo changes stay on the device and no real money is charged.
+
+```bash
+npm ci && npm --prefix client ci
+npm run android:build    # Node 22+, JDK 21 and Android SDK 36 required
+```
+
+The build writes `artifacts/rwa-sewa.apk` (git-ignored). The GitHub Pages workflow also publishes the APK at `/rwa/downloads/rwa-sewa.apk` and verifies its checksum after deployment. Use `npm run android:open` to open the native project in Android Studio.

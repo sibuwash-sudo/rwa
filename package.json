@@ -10,13 +10,22 @@
     "dev:server": "node server/index.js",
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
+    "android:web": "node scripts/android.mjs web",
+    "android:sync": "node scripts/android.mjs sync",
+    "android:build": "node scripts/android.mjs build",
+    "android:open": "node scripts/android.mjs open",
     "start": "node server/index.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
     "cors": "^2.8.5",
     "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2"
   }
 }

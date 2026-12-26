@@ -1,0 +1,13 @@
+{
+  "appId": "com.gritias.rwasewa",
+  "appName": "RWA Sewa",
+  "webDir": "client/dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#f6f8f6",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

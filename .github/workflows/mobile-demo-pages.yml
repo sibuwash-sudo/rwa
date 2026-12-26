@@ -21,16 +21,58 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-          cache-dependency-path: client/package-lock.json
-      - name: Install client dependencies
-        run: npm --prefix client ci
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+      - name: Install Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Cache Android debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: rwa-sewa-android-debug-v1
+      - name: Install dependencies
+        run: npm ci && npm --prefix client ci
+      - name: Build Android APK
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: npm run android:build
+      - name: Verify and collect Android APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -t "$APK" >/dev/null
+          unzip -l "$APK" | grep -F 'assets/public/index.html'
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.gritias.rwasewa'"
+          mkdir -p "$RUNNER_TEMP/rwa-apk"
+          cp "$APK" "$RUNNER_TEMP/rwa-apk/rwa-sewa.apk"
+          (cd "$RUNNER_TEMP/rwa-apk" && sha256sum rwa-sewa.apk > rwa-sewa.apk.sha256)
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rwa-sewa-android
+          path: ${{ runner.temp }}/rwa-apk/*
+          if-no-files-found: error
       - name: Build static resident demo
         env:
           VITE_SITE_BASE: /rwa/
           VITE_STATIC_DEMO: 'true'
         run: npm --prefix client run build
+      - name: Add Android APK to public downloads
+        run: |
+          mkdir -p client/dist/downloads
+          cp "$RUNNER_TEMP/rwa-apk/rwa-sewa.apk" client/dist/downloads/rwa-sewa.apk
+          cp "$RUNNER_TEMP/rwa-apk/rwa-sewa.apk.sha256" client/dist/downloads/rwa-sewa.apk.sha256
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
         with:
@@ -49,3 +91,9 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify public Android download
+        run: |
+          curl --fail --location --retry 12 --retry-delay 5 --retry-all-errors --output "$RUNNER_TEMP/rwa-sewa.apk" https://srsenp00.github.io/rwa/downloads/rwa-sewa.apk
+          curl --fail --location --retry 12 --retry-delay 5 --retry-all-errors --output "$RUNNER_TEMP/rwa-sewa.apk.sha256" https://srsenp00.github.io/rwa/downloads/rwa-sewa.apk.sha256
+          (cd "$RUNNER_TEMP" && sha256sum -c rwa-sewa.apk.sha256)
+          unzip -t "$RUNNER_TEMP/rwa-sewa.apk" >/dev/null

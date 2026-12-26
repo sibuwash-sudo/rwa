@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RWA Sewa</string>
+    <string name="title_activity_main">RWA Sewa</string>
+    <string name="package_name">com.gritias.rwasewa</string>
+    <string name="custom_url_scheme">com.gritias.rwasewa</string>
+</resources>

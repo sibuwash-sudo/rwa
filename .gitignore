@@ -7,3 +7,6 @@ server/data/db.json
 .DS_Store
 .vercel
 dist-ssr/
+artifacts/
+*.jks
+*.keystore

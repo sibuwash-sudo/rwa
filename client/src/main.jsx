@@ -66,7 +66,7 @@ if (mobileRoute) {
   createRoot(root).render(tree);
 }
 
-if ("serviceWorker" in navigator && mobileRoute) {
+if ("serviceWorker" in navigator && mobileRoute && import.meta.env.VITE_NATIVE_APP !== "true") {
   const register = () => { navigator.serviceWorker.register(sitePath("sw.js")).catch(() => {}); };
   if (document.readyState === "complete") register(); else window.addEventListener("load", register, { once: true });
 }

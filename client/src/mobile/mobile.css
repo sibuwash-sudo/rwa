@@ -287,6 +287,7 @@ body:has(.mobile-app){background:#f6f8f6}
 .mobile-attachments .mobile-button{font-size:10px;min-height:33px;padding:6px 8px}
 .mobile-attachments label{position:relative;cursor:pointer;overflow:hidden}
 .mobile-attachments input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.mobile-receipt-frame{width:100%;height:min(65vh,620px);border:0;border-radius:14px;background:#fff}
 .mobile-photo-preview{max-width:100%;max-height:170px;object-fit:contain;border-radius:8px;border:1px solid #e6eee7;display:block}
 .mobile-form-message,.mobile-form-error{font-size:10px;font-weight:650;margin:0;color:#789080;display:flex;align-items:center;gap:5px}
 .mobile-form-error{color:#d66d5b;margin-top:10px}
