@@ -1,16 +1,36 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 
-// Any signed-in member (not the committee) can add a flat. Society and flat come from the society's own list.
-// Block and floor fill in from the registry. A flat that is not in the registry shows the committee's contacts.
+// Property screens for a signed-in member (not the committee).
+//   only="add":    the add-property form (society, flat, how linked) and the add requests waiting for the committee.
+//   only="modify": change the dates of the main flat. Only a request; the committee approves it.
 const RELATIONS = [["owner", "I own this flat"], ["family", "I am a family member of the owner"], ["tenant", "I rent this flat"], ["manager", "I look after this flat for the owner"]];
 const OCC = [["self", "Lived in by me"], ["rented", "Rented out"], ["vacant", "Kept empty"]];
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Dates are shown as calendar days; "Not recorded yet" when the registry has none.
-const dayText = (iso) => iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "Not recorded yet";
+export const dayText = (iso) => iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "Not recorded yet";
 const whenText = (ms) => new Date(ms).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-export default function AddProperty({ user, onError }) {
+// A pending request with its reminder. A member can remind the committee once every 24 hours.
+function PendingRow({ r, label, onRemind }) {
+  const last = r.lastRemindedAt ? Date.parse(r.lastRemindedAt) : 0;
+  const canRemind = !last || Date.now() - last >= DAY_MS;
+  return (
+    <div className="item">
+      <div className="item-head">
+        <span>{label}</span>
+        <button className="btn small secondary" disabled={!canRemind} onClick={() => onRemind(r)}>{canRemind ? "Remind RWA committee" : "Reminded"}</button>
+      </div>
+      <div className="meta">
+        {canRemind
+          ? (last ? "You can remind again now." : "Not reminded yet.")
+          : `Reminded ${whenText(last)}. You can remind again after ${whenText(last + DAY_MS)}.`}
+      </div>
+    </div>
+  );
+}
+
+export default function AddProperty({ user, onError, only = "add" }) {
+  const isAdd = only === "add";
   const [choices, setChoices] = useState(null);
   const [society, setSociety] = useState("");
   const [flat, setFlat] = useState("");
@@ -19,31 +39,50 @@ export default function AddProperty({ user, onError }) {
   const [occupancy, setOccupancy] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const [mine, setMine] = useState(null);          // this member's pending requests
-  const [flatDates, setFlatDates] = useState({});  // registry dates for each flat on the account
-  const [changing, setChanging] = useState(null);  // flat whose dates are being changed
+  const [mine, setMine] = useState(null);             // this member's pending requests
+  const [mainLook, setMainLook] = useState(null);     // registry details of the main flat
   const [newDates, setNewDates] = useState({ allotmentDate: "", possessionDate: "" });
+  const hasMain = !!user.flat && user.flat !== "-";
 
   const loadMine = () => api.myPropertyRequests().then(setMine).catch(e => onError(e.message));
+  useEffect(() => { loadMine(); }, []);
   useEffect(() => {
+    if (!isAdd) return;
     api.propertyChoices().then(d => { setChoices(d); setSociety(d.societies[0] || ""); }).catch(e => onError(e.message));
-    loadMine();
-  }, []);
+  }, [isAdd]);
+  // Look up the flat once the person has typed at least two characters, after a short pause.
   useEffect(() => {
-    (user.properties || []).forEach(p => api.propertyLookup(p).then(d => setFlatDates(m => ({ ...m, [p]: d }))).catch(() => {}));
-  }, [user.properties?.join(",")]);
+    if (!isAdd) return;
+    setLook(null);
+    if (flat.trim().length < 2) return;
+    const t = setTimeout(() => api.propertyLookup(flat).then(setLook).catch(() => setLook(null)), 300);
+    return () => clearTimeout(t);
+  }, [flat, isAdd]);
+  useEffect(() => {
+    if (isAdd || !hasMain) return;
+    api.propertyLookup(user.flat).then(d => {
+      setMainLook(d);
+      setNewDates({ allotmentDate: d.allotmentDate || "", possessionDate: d.possessionDate || "" });
+    }).catch(() => {});
+  }, [user.flat, isAdd]);
 
-  const startChange = (p) => {
-    const d = flatDates[p] || {};
-    setChanging(p); setNewDates({ allotmentDate: d.allotmentDate || "", possessionDate: d.possessionDate || "" });
+  const send = async (e) => {
+    e.preventDefault();
+    setBusy(true); setMsg("");
+    try {
+      await api.addProperty({ flat, kind, occupancy });
+      setMsg(`Sent. The RWA committee will check and add flat ${flat.toUpperCase()} to your account.`);
+      setFlat(""); setKind(""); setOccupancy("");
+      loadMine();
+    } catch (err) { onError(err.message); } finally { setBusy(false); }
   };
   const sendChange = async (e) => {
     e.preventDefault();
     setBusy(true); setMsg("");
     try {
-      await api.requestDateChange({ flat: changing, ...newDates });
-      setMsg(`Sent. The RWA committee will review the new dates for flat ${changing}. They change only after approval.`);
-      setChanging(null); loadMine();
+      await api.requestDateChange({ flat: user.flat, ...newDates });
+      setMsg(`Sent. The RWA committee will review the new dates for flat ${user.flat}. They change only after approval.`);
+      loadMine();
     } catch (err) { onError(err.message); } finally { setBusy(false); }
   };
   const remind = async (r) => {
@@ -54,29 +93,36 @@ export default function AddProperty({ user, onError }) {
       loadMine();
     } catch (err) { onError(err.message); }
   };
-  const pending = mine ? [
-    ...mine.requests.map(r => ({ ...r, type: "property" })),
-    ...mine.dateRequests.map(r => ({ ...r, type: "date" })),
-  ] : [];
-
-  // Look up the flat once the person has typed at least two characters, after a short pause.
-  useEffect(() => {
-    setLook(null);
-    if (flat.trim().length < 2) return;
-    const t = setTimeout(() => api.propertyLookup(flat).then(setLook).catch(() => setLook(null)), 300);
-    return () => clearTimeout(t);
-  }, [flat]);
-
-  const send = async (e) => {
-    e.preventDefault();
-    setBusy(true); setMsg("");
-    try {
-      await api.addProperty({ flat, kind, occupancy });
-      setMsg(`Sent. The RWA committee will check and add flat ${flat.toUpperCase()} to your account.`);
-      setFlat(""); setKind(""); setOccupancy("");
-    } catch (err) { onError(err.message); } finally { setBusy(false); }
-  };
   const ready = look?.found && kind && (kind !== "owner" || occupancy);
+  const pendingAdd = mine ? mine.requests.map(r => ({ ...r, type: "property" })) : [];
+  const pendingDates = mine ? mine.dateRequests.map(r => ({ ...r, type: "date" })) : [];
+
+  if (!isAdd) {
+    return (
+      <div className="card">
+        <h2>Modify main property{hasMain ? ` · Flat ${user.flat}` : ""}</h2>
+        <p className="sub">Change the allotment and possession dates of your main flat. This only sends a request. The dates change after the RWA committee approves.</p>
+        {msg && <p className="sub" style={{ color: "var(--teal-dark)" }}>{msg}</p>}
+        {!hasMain ? <div className="empty">Your account has no main property yet. Add a property first.</div> : (
+          <form className="form" onSubmit={sendChange}>
+            <div className="full meta">Now: allotment {dayText(mainLook?.allotmentDate)} · possession {dayText(mainLook?.possessionDate)}</div>
+            <label>Allotment date<input type="date" required value={newDates.allotmentDate} onChange={e => setNewDates({ ...newDates, allotmentDate: e.target.value })} /></label>
+            <label>Possession date<input type="date" required value={newDates.possessionDate} onChange={e => setNewDates({ ...newDates, possessionDate: e.target.value })} /></label>
+            <button className="btn small full" type="submit" disabled={busy}>{busy ? "Sending…" : "Send date change to RWA committee"}</button>
+          </form>
+        )}
+        {pendingDates.length > 0 && (
+          <>
+            <h3 style={{ marginTop: 16 }}>Date changes pending with the RWA committee</h3>
+            {pendingDates.map(r => (
+              <PendingRow key={`date-${r.id}`} r={r} onRemind={remind}
+                label={`Flat ${r.flat}: allotment ${dayText(r.allotmentDate)}, possession ${dayText(r.possessionDate)}`} />
+            ))}
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="card">
@@ -139,53 +185,13 @@ export default function AddProperty({ user, onError }) {
           {look?.found && <button className="btn small full" type="submit" disabled={busy || !ready}>{busy ? "Sending…" : "Send to RWA committee"}</button>}
         </form>
       )}
-      {user.properties?.length > 0 && (
-        <>
-          <h3 style={{ marginTop: 16 }}>Your flats</h3>
-          {user.properties.map(p => (
-            <div className="item" key={p}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <span>Flat {p}{p === user.flat ? " (showing now)" : ""}</span>
-                <span style={{ display: "flex", gap: 6 }}>
-                  {p !== user.flat && <button className="btn small secondary" onClick={() => api.switchProperty(p).then(() => window.location.reload()).catch(e => onError(e.message))}>Switch</button>}
-                  <button className="btn small secondary" onClick={() => (changing === p ? setChanging(null) : startChange(p))}>Change dates</button>
-                </span>
-              </div>
-              <div className="meta" style={{ marginTop: 6 }}><b>Allotment date:</b> {dayText(flatDates[p]?.allotmentDate)} · <b>Possession date:</b> {dayText(flatDates[p]?.possessionDate)}</div>
-              {changing === p && (
-                <form className="form" onSubmit={sendChange} style={{ marginTop: 10, marginBottom: 0 }}>
-                  <label>Allotment date<input type="date" required value={newDates.allotmentDate} onChange={e => setNewDates({ ...newDates, allotmentDate: e.target.value })} /></label>
-                  <label>Possession date<input type="date" required value={newDates.possessionDate} onChange={e => setNewDates({ ...newDates, possessionDate: e.target.value })} /></label>
-                  <div className="full meta">This only sends a request. The RWA committee approves it before the dates change.</div>
-                  <button className="btn small full" type="submit" disabled={busy}>{busy ? "Sending…" : "Send date change to RWA committee"}</button>
-                </form>
-              )}
-            </div>
-          ))}
-        </>
-      )}
-      {pending.length > 0 && (
+      {pendingAdd.length > 0 && (
         <>
           <h3 style={{ marginTop: 16 }}>Pending with the RWA committee</h3>
-          {pending.map(r => {
-            const last = r.lastRemindedAt ? Date.parse(r.lastRemindedAt) : 0;
-            const canRemind = !last || Date.now() - last >= DAY_MS;
-            return (
-              <div className="item" key={`${r.type}-${r.id}`}>
-                <div className="item-head">
-                  <span>{r.type === "date"
-                    ? <>Date change for flat {r.flat}: allotment {dayText(r.allotmentDate)}, possession {dayText(r.possessionDate)}</>
-                    : <>Request to add flat {r.flat}{r.kind ? ` (${RELATIONS.find(x => x[0] === r.kind)?.[1] || r.kind})` : ""}</>}</span>
-                  <button className="btn small secondary" disabled={!canRemind} onClick={() => remind(r)}>{canRemind ? "Remind RWA committee" : "Reminded"}</button>
-                </div>
-                <div className="meta">
-                  {canRemind
-                    ? (last ? "You can remind again now." : "Not reminded yet.")
-                    : `Reminded ${whenText(last)}. You can remind again after ${whenText(last + DAY_MS)}.`}
-                </div>
-              </div>
-            );
-          })}
+          {pendingAdd.map(r => (
+            <PendingRow key={`prop-${r.id}`} r={r} onRemind={remind}
+              label={`Request to add flat ${r.flat}${r.kind ? ` (${RELATIONS.find(x => x[0] === r.kind)?.[1] || r.kind})` : ""}`} />
+          ))}
         </>
       )}
     </div>

@@ -20,6 +20,11 @@ const GROUPS = [
     { label: "Users & Roles", tab: "Users & Roles" },
     { label: "Add new", tab: "Add user" },
   ] },
+  { heading: "Owner", items: [
+    { label: "Main property", tab: "My property", anchor: "main-property" },
+    { label: "Modify", tab: "My property", anchor: "modify-property" },
+    { label: "Add", tab: "My property", anchor: "add-property" },
+  ] },
   { heading: "Flats / Inventory", items: [
     { label: "Flats", tab: "Flats setup", needs: "flats.manage" },
     { label: "Flat types", tab: "Flats setup", anchor: "flat-types", needs: "flats.manage" },
