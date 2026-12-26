@@ -36,6 +36,7 @@ export default function SocietyRequests({ me, onError, view }) {
   const [newRep, setNewRep] = useState({ title: "President", name: "", phone: "", email: "", tenureStart: "", tenureEnd: "", username: "" });
   const [newRepReason, setNewRepReason] = useState("");
   const [endDates, setEndDates] = useState({});
+  const [sending, setSending] = useState(false);
   const isSuper = me?.role === "super_admin";
 
   const load = () => {
@@ -50,8 +51,9 @@ export default function SocietyRequests({ me, onError, view }) {
   }, [ctx]);
 
   const run = async (fn, ok) => {
-    setMsg("");
-    try { await fn(); setMsg(ok); load(); } catch (e) { onError(e.message); }
+    if (sending) return;
+    setMsg(""); setSending(true);
+    try { await fn(); setMsg(ok); load(); } catch (e) { onError(e.message); } finally { setSending(false); }
   };
 
   const pending = (requests || []).filter(r => r.status === "pending");
@@ -65,6 +67,7 @@ export default function SocietyRequests({ me, onError, view }) {
       const before = Array.isArray(ctx.society[k]) ? ctx.society[k].join(", ") : str(ctx.society[k]);
       if (str(detail[k]) !== before) changes[k] = detail[k];
     }
+    if (sending) return;
     if (Object.keys(changes).length === 0) return onError("Change at least one detail first.");
     run(async () => { await api.createSocRequest({ kind: "details", reason: detailReason, changes }); setDetailReason(""); }, "Request sent to the super admin for approval.");
   };
@@ -152,7 +155,7 @@ export default function SocietyRequests({ me, onError, view }) {
                 ))}
                 <label className="wide">Why this change? (shown to the super admin)<input value={detailReason} onChange={e => setDetailReason(e.target.value)} /></label>
               </div>
-              <div><button className="btn" type="submit">Send request</button></div>
+              <div><button className="btn" type="submit" disabled={sending}>{sending ? "Sending…" : "Send request"}</button></div>
             </form>
           </div>
           {history(mine, isSuper ? "Recent change requests" : "My change requests")}
@@ -175,7 +178,7 @@ export default function SocietyRequests({ me, onError, view }) {
                 {cp.current && (
                   <div className="actions">
                     <input type="date" value={endDates[cp.id] || ""} onChange={e => setEndDates({ ...endDates, [cp.id]: e.target.value })} aria-label="Tenure end date" />
-                    <button className="btn small secondary" onClick={() => requestEnd(cp)}>Request end of tenure</button>
+                    <button className="btn small secondary" disabled={sending} onClick={() => requestEnd(cp)}>{sending ? "Sending…" : "Request end of tenure"}</button>
                   </div>
                 )}
               </div>
@@ -195,7 +198,7 @@ export default function SocietyRequests({ me, onError, view }) {
                 <label>Their login username (gives committee access)<input value={newRep.username} onChange={e => setNewRep({ ...newRep, username: e.target.value })} placeholder="They must sign up first" /></label>
                 <label className="wide">Notes for the super admin<input value={newRepReason} onChange={e => setNewRepReason(e.target.value)} /></label>
               </div>
-              <div><button className="btn" type="submit">Send request</button></div>
+              <div><button className="btn" type="submit" disabled={sending}>{sending ? "Sending…" : "Send request"}</button></div>
             </form>
           </div>
           {history(mine, isSuper ? "Recent office-bearer requests" : "My office-bearer requests")}

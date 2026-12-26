@@ -586,6 +586,11 @@ app.post("/api/society-requests", need("society.request"), wrap(async (req, res)
     if (cp.tenureStart && endDate < cp.tenureStart) return res.status(400).json({ error: "The end date is before the tenure starts." });
     payload = { chairpersonId: cp.id, endDate };
   }
+  // The same change already waiting for a decision: refuse, so repeat clicks don't create copies.
+  const same = JSON.stringify(payload);
+  if (db.changeRequests.some(r => r.status === "pending" && r.societyId === rec.id && r.kind === kind && JSON.stringify(r.payload) === same)) {
+    return res.status(409).json({ error: "This same request is already waiting for the super admin. Please wait for a decision." });
+  }
   const item = { id: uid("req"), kind, societyId: rec.id, payload, reason, status: "pending",
     requestedBy: req.user.username, requestedByName: req.user.name, createdAt: new Date().toISOString() };
   db.changeRequests.push(item); await saveDB(db);

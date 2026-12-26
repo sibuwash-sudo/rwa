@@ -432,3 +432,9 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 .chip-remove { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 18px; line-height: 1; width: 24px; height: 24px; padding: 0; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .chip-remove:hover { background: var(--red-soft); color: var(--red); }
 .chip-remove:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* ---------- Society form: one section per heading, fields in the same grid as the other setup forms ---------- */
+.soc-section + .soc-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.soc-section > h3 { margin: 0 0 12px; font-size: 15px; font-weight: 700; color: var(--ink); }
+.chair-block + .chair-block { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.chair-block .actions { margin-top: 8px; }
