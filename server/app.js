@@ -1268,7 +1268,9 @@ app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => 
       })
       .filter(d => d.balance > 0)
       .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
-    return { flat: reg?.flat || key.toUpperCase(), society, block: reg ? blockName(db, reg) : "", category: reg ? flatCategory(db, reg) : "", main: key === main, dues };
+    const category = reg ? flatCategory(db, reg) : "";
+    // Penalty settings of the flat's category, so the owner can see whether a penalty applies and from when.
+    return { flat: reg?.flat || key.toUpperCase(), society, block: reg ? blockName(db, reg) : "", category, main: key === main, dues, penalty: termsFor(db, category) };
   }).sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
   res.json({ society, flats, multi: flats.length > 1, total: flats.reduce((t, f) => t + f.dues.reduce((s, d) => s + d.payable, 0), 0) });
 }));

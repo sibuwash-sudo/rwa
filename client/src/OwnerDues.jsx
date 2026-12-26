@@ -60,6 +60,14 @@ export default function OwnerDues({ onOpen, onError }) {
         : `${rupees(s.total)} pending on ${count} ${count === 1 ? "due" : "dues"}${flatCount > 1 ? ` across ${flatCount} flats` : ""}.`}</p>
       {count > 0 && <p className="sub" style={{ marginTop: -8, marginBottom: 10 }}><b>Pending period:</b> {s.period}</p>}
 
+      {sum.flats.map(f => (
+        <p key={f.flat} className="sub" style={{ marginTop: -4, marginBottom: 8 }}>
+          <b>{f.flat}{f.main ? " (main)" : ""} · penalty on delay:</b>{" "}
+          {f.penalty?.penaltyOn
+            ? `${f.penalty.penaltyPct}% per annum, ${f.penalty.penaltyMethod === "compound" ? "compound" : "simple"} interest, charged per ${f.penalty.penaltyPeriod === "day" ? "day" : "month"}. It starts the day after the 15th; a month is counted at each 1st after that.`
+            : `not charged for ${f.category || "this"} category.`}
+        </p>
+      ))}
       {count > 0 && (
         <div className="table-wrap dues-breakup">
           <table>
