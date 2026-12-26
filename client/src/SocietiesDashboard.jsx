@@ -32,6 +32,7 @@ function Field({ label, children, wide }) {
 }
 
 export default function SocietiesDashboard({ onError, view = "list" }) {
+  const [query, setQuery] = useState("");
   const [list, setList] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [amenities, setAmenities] = useState([]);
@@ -80,6 +81,17 @@ export default function SocietiesDashboard({ onError, view = "list" }) {
     } catch (err) { onError(err.message); }
   };
 
+  // Search across the main details, contact and office-bearer names. Blank query shows everything.
+  const q = query.trim().toLowerCase();
+  const visible = (list || []).filter(s => {
+    if (!q) return true;
+    const hay = [s.name, s.type, s.area, s.city, s.state, s.pincode, s.addressLine, s.locality, s.landmark, s.nearestMetro,
+      s.registrationNo, s.rwaRegistrationNo, s.gstNo, s.officePhone, s.officeEmail, s.website, s.notes,
+      ...(s.amenities || []), ...((s.chairpersons || []).flatMap(c => [c.name, c.title, c.email]))]
+      .filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(q) || (q.replace(/\D/g, "").length >= 3 && [s.officePhone, ...(s.chairpersons || []).map(c => c.phone)].some(ph => String(ph || "").replace(/\D/g, "").includes(q.replace(/\D/g, ""))));
+  });
+
   const totalFlats = (list || []).reduce((n, s) => n + Number(s.flats || 0), 0);
   const totalChairs = (list || []).reduce((n, s) => n + (s.chairpersons || []).length, 0);
   const located = (list || []).filter(s => s.latitude !== null && s.latitude !== undefined).length;
@@ -97,7 +109,15 @@ export default function SocietiesDashboard({ onError, view = "list" }) {
       <div className="card" id="society-list">
         <h2>Societies</h2>
         <p className="sub">Full profile of each society. Mobile numbers are masked. Location is used to match services to residents near them.</p>
-        {list && list.length > 0 ? list.map(s => (
+        {list && list.length > 0 && (
+          <div className="user-search">
+            <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+              placeholder="Search by society name, area, type, address, pincode, office contact or office-bearer" aria-label="Search societies" />
+            <span className="meta">{visible.length} of {list.length}</span>
+          </div>
+        )}
+        {list && list.length > 0 && visible.length === 0 && <div className="empty">No society matches "{query.trim()}".</div>}
+        {visible.map(s => (
           <article className="profile" key={s.id}>
             <header className="profile-head">
               <div>
@@ -162,7 +182,9 @@ export default function SocietiesDashboard({ onError, view = "list" }) {
               </section>
             )}
           </article>
-        )) : <div className="empty">{list ? "No societies yet. Add one below." : "Loading…"}</div>}
+        ))}
+        {list && list.length === 0 && <div className="empty">No societies yet. Add one below.</div>}
+        {!list && <div className="empty">Loading…</div>}
       </div>
       )}
 
