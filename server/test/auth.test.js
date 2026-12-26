@@ -1094,11 +1094,27 @@ test("platform charge: only the super admin sets it and sees the platform report
   assert.equal(JSON.stringify(committeeRates.data).includes("platform"), false, "the committee's rates screen never carries the platform charge");
 });
 
+test("pay-by date: a due without one is payable by the 15th of its month, and carries the same penalty", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "app.js"), "utf8");
+  const grab = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a) + 3); };
+  const payPrelude = src.slice(src.indexOf("const MONTH_ABBR"), src.indexOf("\nconst monthLabelOf"));
+  const T = { penaltyOn: true, penaltyPct: 18, penaltyMethod: "simple", penaltyPeriod: "month", gst: false };
+  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", `${payPrelude}\n${grab("payByOf")}\n${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "");
+  const db = { flats: [], payments: [] };
+  const withDate = dueLedger(db, { id: "a", flat: "A1", amount: 1000, dueDate: "2026-11-15", month: "Nov 2026" }, "2026-12-26");
+  const noDate = dueLedger(db, { id: "b", flat: "A1", amount: 1000, dueDate: "", month: "Nov 2026" }, "2026-12-26");
+  assert.ok(withDate.penalty > 0, "penalty builds up");
+  assert.equal(noDate.penalty, withDate.penalty, "same penalty as the due with a stored pay-by date");
+  const noMonth = dueLedger(db, { id: "c", flat: "A1", amount: 1000, dueDate: "", month: "" }, "2026-12-26");
+  assert.equal(noMonth.penalty, 0, "no pay-by date and no month: no penalty");
+});
+
 test("payments: each payment clears the penalty owed first, then the principal; partial payments carry the penalty on the rest", () => {
   const src = require("fs").readFileSync(require("path").join(__dirname, "..", "app.js"), "utf8");
   const grab = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a) + 3); };
+  const payPrelude = src.slice(src.indexOf("const MONTH_ABBR"), src.indexOf("\nconst monthLabelOf"));
   const T = { penaltyOn: true, penaltyPct: 18, penaltyMethod: "simple", penaltyPeriod: "month", gst: false };
-  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", `${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "");
+  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", `${payPrelude}\n${grab("payByOf")}\n${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "");
   const due = { id: "d1", flat: "A1", amount: 1000, dueDate: "2026-12-15" };
   const none = dueLedger({ flats: [], payments: [] }, due, "2027-02-20");
   assert.equal(none.penalty, 30, "no payments: same penalty as before");

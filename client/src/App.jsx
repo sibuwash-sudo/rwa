@@ -250,7 +250,7 @@ export default function App({ me, onLogout }) {
   const [vForm, setVForm] = useState({ name: "", purpose: "", hostFlat: user.flat });
   const [sForm, setSForm] = useState({ name: "", trade: "Electrician", price: "", area: "Dwarka", phone: "" });
   const [fForm, setFForm] = useState({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" });
-  const [dForm, setDForm] = useState({ flat: "", resident: "", amount: "", month: "Dec 2026" });
+  const [dForm, setDForm] = useState({ flat: "", resident: "", amount: "", month: "Dec 2026", dueDate: "" });
   const [duesQuery, setDuesQuery] = useState("");
   const [receiptsQuery, setReceiptsQuery] = useState("");
   const [sgForm, setSgForm] = useState({ title: "", by: `${user.name} (${user.flat})`, anonymous: false });
@@ -637,11 +637,12 @@ export default function App({ me, onLogout }) {
                   <div className="dues-bar">
                     <span><b>{inr(pendingAmount)}</b> pending ({unpaidDues.length} dues)</span>
                   </div>
-                  {admin && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026" })); }}>
+                  {admin && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026", dueDate: "" })); }}>
                     <input placeholder="Flat no. *" required value={dForm.flat} onChange={e => setDForm({ ...dForm, flat: e.target.value })} />
                     <input placeholder="Resident / owner name" value={dForm.resident} onChange={e => setDForm({ ...dForm, resident: e.target.value })} />
                     <input placeholder="Amount ₹ *" required type="number" min="1" value={dForm.amount} onChange={e => setDForm({ ...dForm, amount: e.target.value })} />
                     <input placeholder="Month" value={dForm.month} onChange={e => setDForm({ ...dForm, month: e.target.value })} />
+                    <input type="date" title="Pay-by date *" aria-label="Pay-by date" required value={dForm.dueDate} onChange={e => setDForm({ ...dForm, dueDate: e.target.value })} />
                     <button className="btn" type="submit">Record due</button>
                   </form>}
                   <input type="search" className="dues-search" placeholder="Search dues by flat, name, month or status" aria-label="Search dues"

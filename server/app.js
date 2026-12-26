@@ -1264,11 +1264,13 @@ app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => 
       .map(d => {
         const led = dueLedger(db, d, today);
         const paid = led.paid, balance = led.balance, penalty = led.penalty;
-        return { id: d.id, flat: d.flat, month: d.month || "", dueDate: d.dueDate || "", amount: Number(d.amount || 0), paid, balance, penalty, payable: balance + penalty, status: d.status || "Pending" };
+        return { id: d.id, flat: d.flat, month: d.month || "", dueDate: payByOf(d), amount: Number(d.amount || 0), paid, balance, penalty, payable: balance + penalty, status: d.status || "Pending" };
       })
       .filter(d => d.balance > 0)
       .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
-    return { flat: reg?.flat || key.toUpperCase(), society, block: reg ? blockName(db, reg) : "", category: reg ? flatCategory(db, reg) : "", main: key === main, dues };
+    const category = reg ? flatCategory(db, reg) : "";
+    // Penalty settings of the flat's category, so the owner can see whether a penalty applies and from when.
+    return { flat: reg?.flat || key.toUpperCase(), society, block: reg ? blockName(db, reg) : "", category, main: key === main, dues, penalty: termsFor(db, category) };
   }).sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
   res.json({ society, flats, multi: flats.length > 1, total: flats.reduce((t, f) => t + f.dues.reduce((s, d) => s + d.payable, 0), 0) });
 }));
@@ -1307,6 +1309,8 @@ app.post("/api/dues", need("dues.manage"), wrap(async (req, res) => {
   const db = await loadDB(); db.dues ||= [];
   const item = { id: uid("d"), month: "Dec 2026", status: "Pending", resident: "", dueDate: "", receiptNo: null, paidAt: null,
     ...body(req, ["flat", "resident", "amount", "month", "dueDate"]) };
+  item.dueDate = payByOf(item);
+  if (!item.dueDate) return res.status(400).json({ error: "Enter the pay-by date (or a month such as Nov 2026)." });
   db.dues.unshift(item); await saveDB(db); res.status(201).json(item);
 }));
 app.patch("/api/dues/:id", need("dues.manage"), wrap(async (req, res) => {
@@ -1560,12 +1564,13 @@ function dueLedger(db, d, today = todayIST()) {
     const toPrincipal = Math.min(amount - toPenalty, principal); principal -= toPrincipal; principalPaid += toPrincipal;
   };
   const paysOn = (day) => { while (i < pays.length && pays[i].paidOn <= day) { settle(Number(pays[i].amount || 0)); i++; } };
-  const accrues = terms.penaltyOn && r > 0 && !!d.dueDate;
+  const payBy = payByOf(d);
+  const accrues = terms.penaltyOn && r > 0 && !!payBy;
   if (!accrues) { paysOn(today); }
   else {
-    paysOn(d.dueDate);
+    paysOn(payBy);
     const nextDay = (iso) => new Date(Date.parse(iso + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
-    for (let day = nextDay(d.dueDate); day <= today; day = nextDay(day)) {
+    for (let day = nextDay(payBy); day <= today; day = nextDay(day)) {
       if (principal + penalty > 0 && (terms.penaltyPeriod === "day" || day.endsWith("-01"))) {
         const base = terms.penaltyMethod === "compound" ? principal + penalty : principal;
         const add = terms.penaltyPeriod === "day" ? base * r / 365 : base * r / 12;
@@ -1597,7 +1602,7 @@ function reportRowsFor(db, keys, mainKey, society) {
       const base = d.base != null ? Number(d.base) : amount;
       const gst = d.base != null ? Number(d.gst || 0) : 0;
       rows.push({ id: d.id, society, flat, block: reg ? blockName(db, reg) : "", main: key === mainKey, category, month: d.month || "",
-        issuedOn: d.issuedOn || "", dueDate: d.dueDate || "", base, gst, amount, paid: led.paid, balance: led.balance, penalty: led.penalty, payable: led.payable,
+        issuedOn: d.issuedOn || "", dueDate: payByOf(d), base, gst, amount, paid: led.paid, balance: led.balance, penalty: led.penalty, payable: led.payable,
         status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
     }
   }
@@ -1667,6 +1672,15 @@ app.get("/api/payment-info", need("dues.read.all", "dues.read.own"), wrap(async 
 }));
 // Today's date in India (YYYY-MM-DD) and the month label used by dues, e.g. "Dec 2026".
 const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+// The pay-by date of a due. Dues from the monthly run store it. A due without one (added by hand, or from before the date
+// was stored) is payable by the 15th of its month, e.g. "Nov 2026" -> 2026-11-15. Returns "" when neither is known.
+const MONTH_ABBR = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+function payByOf(d) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(d?.dueDate || ""))) return d.dueDate;
+  const m = /^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})$/.exec(String(d?.month || "").trim());
+  const mi = m ? MONTH_ABBR.indexOf(m[1].toLowerCase()) : -1;
+  return mi >= 0 ? `${m[2]}-${String(mi + 1).padStart(2, "0")}-15` : "";
+}
 const monthLabelOf = (iso) => new Date(iso + "T00:00:00Z").toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 // Creates this month's maintenance due for each flat whose category has a rate. Idempotent: a flat that already has
 // a due for the month is skipped, so running it again creates nothing new.
