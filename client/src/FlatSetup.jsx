@@ -75,13 +75,17 @@ export default function FlatSetup({ onError }) {
       <div className="card">
         <h2>Blocks and buildings</h2>
         <p className="sub">Each block or building of the society, for example Block A or Tower 2.</p>
-        <div className="actions" style={{ marginTop: 0 }}>
-          <input placeholder="e.g. Block A" value={blockName} onChange={e => setBlockName(e.target.value)} aria-label="New block or building" />
-          <select value={blockCat} onChange={e => setBlockCat(e.target.value)} aria-label="Category of the new block">
-            <option value="">Category (optional)</option>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <button className="btn small" disabled={!blockName.trim()} onClick={async () => { if (await run(() => api.addBlock(blockName, blockCat), "Block added.")) { setBlockName(""); setBlockCat(""); } }}>Add block</button>
+        <div className="setup-row">
+          <label className="setup-field">Block or building name
+            <input placeholder="e.g. Block A" value={blockName} onChange={e => setBlockName(e.target.value)} />
+          </label>
+          <label className="setup-field">Category
+            <select value={blockCat} onChange={e => setBlockCat(e.target.value)}>
+              <option value="">Not set</option>
+              {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <button className="btn small setup-btn" disabled={!blockName.trim()} onClick={async () => { if (await run(() => api.addBlock(blockName, blockCat), "Block added.")) { setBlockName(""); setBlockCat(""); } }}>Add block</button>
         </div>
         {blocks.length === 0 && <div className="empty">No blocks yet.</div>}
 
@@ -89,42 +93,62 @@ export default function FlatSetup({ onError }) {
           <div className="item" key={b.id}>
             <div className="item-head">
               <h3>{b.name} <span className="meta">· {floorsOf(b.id).length} floors · {flats.filter(f => f.blockId === b.id).length} flats</span></h3>
-              <div className="actions" style={{ marginTop: 0 }}>
-                <select value={b.category || ""} aria-label={`Category of ${b.name}`}
-                  onChange={e => run(() => api.updateBlock(b.id, { category: e.target.value }), `${b.name} category saved.`)}>
-                  <option value="">No category</option>
-                  {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <button type="button" className="btn small secondary" aria-label={`Remove ${b.name}`}
+              <div className="setup-actions">
+                <label className="setup-inline">Category
+                  <select value={b.category || ""} aria-label={`Category of ${b.name}`}
+                    onChange={e => run(() => api.updateBlock(b.id, { category: e.target.value }), `${b.name} category saved.`)}>
+                    <option value="">Not set</option>
+                    {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="btn small secondary setup-btn" aria-label={`Remove ${b.name}`}
                   onClick={() => { if (window.confirm(`Remove ${b.name}?`)) run(() => api.deleteBlock(b.id), `${b.name} removed.`); }}>Remove block</button>
               </div>
             </div>
-            <div className="actions">
-              {floorsOf(b.id).map(fl => (
-                <span key={fl.id} className="pill">Floor {fl.label}{" "}
-                  <button type="button" className="btn small secondary" aria-label={`Remove floor ${fl.label} of ${b.name}`}
-                    onClick={() => { if (window.confirm(`Remove floor ${fl.label} of ${b.name}?`)) run(() => api.deleteFloor(fl.id), `Floor ${fl.label} removed.`); }}>Remove</button>
-                </span>
-              ))}
-              {floorsOf(b.id).length === 0 && <span className="meta">No floors yet.</span>}
-            </div>
-            <div className="actions">
-              <input placeholder="Floors, e.g. Ground, 1, 2, 3" value={floorText[b.id] || ""} aria-label={`Floors for ${b.name}`}
-                onChange={e => setFloorText({ ...floorText, [b.id]: e.target.value })} />
-              <label className="meta"><input type="checkbox" checked={(floorRange[b.id] || { ground: true }).ground}
-                  onChange={e => setFloorRange({ ...floorRange, [b.id]: { ...(floorRange[b.id] || { ground: true }), ground: e.target.checked } })} /> Ground floor</label>
-              <input type="number" min="1" max="99" inputMode="numeric" placeholder="Top floor, e.g. 24" style={{ maxWidth: 170 }}
-                value={(floorRange[b.id] || {}).top || ""} aria-label={`Top floor for ${b.name}`}
-                onChange={e => setFloorRange({ ...floorRange, [b.id]: { ...(floorRange[b.id] || { ground: true }), top: e.target.value } })} />
-              <button type="button" className="btn small secondary"
-                disabled={!(Number.isInteger(Number((floorRange[b.id] || {}).top)) && Number((floorRange[b.id] || {}).top) >= 1)}
-                onClick={async () => {
-                  const r = floorRange[b.id] || { ground: true };
-                  const labels = [...(r.ground ? ["Ground"] : []), ...Array.from({ length: Number(r.top) }, (_, i) => String(i + 1))].join(", ");
-                  if (await run(() => api.addFloors(b.id, labels), x => `${x.added} floor(s) added${x.skipped ? `, ${x.skipped} already there` : ""}.`)) setFloorRange({ ...floorRange, [b.id]: { ...r, top: "" } });
-                }}>Add range</button>
-              <button type="button" className="btn small" disabled={!(floorText[b.id] || "").trim()}
-                onClick={async () => { if (await run(() => api.addFloors(b.id, floorText[b.id]), r => `${r.added} floor(s) added${r.skipped ? `, ${r.skipped} already there` : ""}.`)) setFloorText({ ...floorText, [b.id]: "" }); }}>Add floors</button>
+            <div className="floor-section">
+              <div className="floor-label">Floors in {b.name}</div>
+              <div className="chip-list">
+                {floorsOf(b.id).map(fl => (
+                  <span key={fl.id} className="chip">
+                    <span className="chip-text">{/^\d+$/.test(fl.label) ? `Floor ${fl.label}` : fl.label}</span>
+                    <button type="button" className="chip-remove" aria-label={`Remove floor ${fl.label} of ${b.name}`}
+                      onClick={() => { if (window.confirm(`Remove floor ${fl.label} of ${b.name}?`)) run(() => api.deleteFloor(fl.id), `Floor ${fl.label} removed.`); }}>Remove</button>
+                  </span>
+                ))}
+                {floorsOf(b.id).length === 0 && <span className="meta">No floors yet.</span>}
+              </div>
+
+              <div className="setup-row">
+                <label className="setup-field">Quick range
+                  <span className="setup-range">
+                    <label className="setup-check">
+                      <input type="checkbox" checked={(floorRange[b.id] || { ground: true }).ground}
+                        onChange={e => setFloorRange({ ...floorRange, [b.id]: { ...(floorRange[b.id] || { ground: true }), ground: e.target.checked } })} />
+                      Ground floor
+                    </label>
+                    <span className="setup-to">then floor 1 to</span>
+                    <input type="number" min="1" max="99" inputMode="numeric" placeholder="Top floor" aria-label={`Top floor for ${b.name}`}
+                      value={(floorRange[b.id] || {}).top || ""}
+                      onChange={e => setFloorRange({ ...floorRange, [b.id]: { ...(floorRange[b.id] || { ground: true }), top: e.target.value } })} />
+                  </span>
+                </label>
+                <button type="button" className="btn small secondary setup-btn"
+                  disabled={!(Number.isInteger(Number((floorRange[b.id] || {}).top)) && Number((floorRange[b.id] || {}).top) >= 1)}
+                  onClick={async () => {
+                    const r = floorRange[b.id] || { ground: true };
+                    const labels = [...(r.ground ? ["Ground"] : []), ...Array.from({ length: Number(r.top) }, (_, i) => String(i + 1))].join(", ");
+                    if (await run(() => api.addFloors(b.id, labels), x => `${x.added} floor(s) added${x.skipped ? `, ${x.skipped} already there` : ""}.`)) setFloorRange({ ...floorRange, [b.id]: { ...r, top: "" } });
+                  }}>Add range</button>
+              </div>
+
+              <div className="setup-row">
+                <label className="setup-field">Or list them, e.g. Ground, 1, 2, 3
+                  <input placeholder="Ground, 1, 2, 3" value={floorText[b.id] || ""} aria-label={`Floors for ${b.name}`}
+                    onChange={e => setFloorText({ ...floorText, [b.id]: e.target.value })} />
+                </label>
+                <button type="button" className="btn small setup-btn" disabled={!(floorText[b.id] || "").trim()}
+                  onClick={async () => { if (await run(() => api.addFloors(b.id, floorText[b.id]), r => `${r.added} floor(s) added${r.skipped ? `, ${r.skipped} already there` : ""}.`)) setFloorText({ ...floorText, [b.id]: "" }); }}>Add floors</button>
+              </div>
             </div>
           </div>
         ))}
