@@ -1216,15 +1216,26 @@ app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
   const issued = new Date().toISOString();
   const flatList = [...new Set(rows.map(r => r.flat))];
   const total = rows.reduce((t, r) => t + r.balance, 0);
-  const stmtNo = "RWA-DS-" + require("crypto").createHash("sha256").update(req.user.id + issued).digest("hex").slice(0, 8).toUpperCase();
+  // Statement number in a yearly sequence (Indian financial year, April to March), e.g. RWA/FY2026-27/0001.
+  // Every statement issued is kept in the register, so the office can trace any copy.
+  const fyStart = new Date(issued).getUTCMonth() >= 3 ? new Date(issued).getUTCFullYear() : new Date(issued).getUTCFullYear() - 1;
+  const fy = `FY${fyStart}-${String((fyStart + 1) % 100).padStart(2, "0")}`;
+  db.statements ||= [];
+  const seq = db.statements.filter(x => x.fy === fy).length + 1;
+  const stmtNo = `RWA/${fy}/${String(seq).padStart(4, "0")}`;
+  // Fingerprint of the figures on the statement: printed on it, so a copy can be matched to the register.
+  const fingerprint = require("crypto").createHash("sha256")
+    .update(JSON.stringify(rows.map(r => [r.id, r.flat, r.month, r.amount, r.paid, r.balance, r.status]))).digest("hex").slice(0, 16).toUpperCase();
+  db.statements.push({ no: stmtNo, fy, seq, issuedTo: req.user.username || req.user.id, flats: flatList, total, issued, fingerprint });
+  await saveDB(db);
   // Short keys keep the QR code small. The signature covers every value, so any change makes the code fail.
-  const verifyToken = A.signRecord({ n: stmtNo, s: society, t: total, i: issued, f: flatList.join(",") });
+  const verifyToken = A.signRecord({ n: stmtNo, s: society, t: total, i: issued, f: flatList.join(","), p: fingerprint });
   res.json({
     society, generatedAt: issued, rows, verifyToken,
     soc: { name: society, addressLine: rec.addressLine || "", locality: rec.locality || "", city: rec.city || "", state: rec.state || "", pincode: rec.pincode || "",
       officePhone: rec.officePhone || "", officeEmail: rec.officeEmail || "", gstNo: rec.gstNo || "", panNo: rec.panNo || "", tanNo: rec.tanNo || "",
       registrationNo: rec.registrationNo || "", rwaRegistrationNo: rec.rwaRegistrationNo || "", upiId: rec.upiId || "" },
-    statement: { no: stmtNo, issued, owner: req.user.name || "", total, flats: flatList },
+    statement: { no: stmtNo, issued, owner: req.user.name || "", total, flats: flatList, fingerprint, validDays: 30, upiId: rec.upiId || "" },
   });
 }));
 // Public check for a statement's QR code. Shows the statement only when its signature matches.
@@ -1238,7 +1249,7 @@ app.get("/api/report-verify", wrap(async (req, res) => {
        <table><tr><td>Society</td><td>${htmlEsc(d.s)}</td></tr><tr><td>Statement no.</td><td>${htmlEsc(d.n)}</td></tr>
        <tr><td>Issued</td><td>${htmlEsc(new Date(d.i).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }))} IST</td></tr>
        <tr><td>Total due on statement</td><td>${htmlEsc(money(d.t))}</td></tr>
-       <tr><td>Flats</td><td>${htmlEsc(d.f)}</td></tr></table>`
+       <tr><td>Flats</td><td>${htmlEsc(d.f)}</td></tr>${d.p ? `<tr><td>Fingerprint</td><td>${htmlEsc(d.p)}</td></tr>` : ""}</table>`
     : `<h1 class="bad">Not genuine</h1><p>This code does not match any statement issued by RWA Sewa. The statement may have been altered or copied.</p>`;
   res.set("Content-Type", "text/html; charset=utf-8");
   res.send(`<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Statement check · RWA Sewa</title>

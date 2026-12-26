@@ -1015,7 +1015,11 @@ test("statement: PAN and TAN are checked; the statement carries the society's ta
   assert.equal(rep.status, 200);
   assert.equal(rep.data.soc.panNo, "AAAPL1234C");
   assert.equal(rep.data.soc.tanNo, "DELA12345B");
-  assert.match(rep.data.statement.no, /^RWA-DS-[0-9A-F]{8}$/);
+  assert.match(rep.data.statement.no, /^RWA\/FY\d{4}-\d{2}\/\d{4}$/, "statement number in the financial-year series");
+  assert.match(rep.data.statement.fingerprint, /^[0-9A-F]{16}$/, "fingerprint printed on the statement");
+  assert.equal(rep.data.statement.validDays, 30);
+  const again = await owner.req("GET", "/api/my-dues-report");
+  assert.notEqual(again.data.statement.no, rep.data.statement.no, "each statement gets its own number");
   assert.ok(rep.data.verifyToken, "a signed code is issued when the signing key is configured");
 
   const page = async (token) => (await fetch(base + `/api/report-verify?t=${encodeURIComponent(token)}`)).text();
