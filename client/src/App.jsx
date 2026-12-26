@@ -256,6 +256,8 @@ export default function App({ me, onLogout }) {
     : dues;
   const DUES_SHOWN = 10;
   const duesShown = duesMatched.slice(0, DUES_SHOWN);
+  // Accounts sub-option picked in the side menu (dues-receipts, maintenance-rates, export-csv). Only that section shows.
+  const dSub = target.tab === "Flats & Dues" ? target.anchor : null;
 
   return (
     <>
@@ -563,7 +565,7 @@ export default function App({ me, onLogout }) {
 
             {tab === "Flats & Dues" && (
               <>
-                {canAny("flats.read.all", "flats.read.own") && <div className="card">
+                {!dSub && canAny("flats.read.all", "flats.read.own") && <div className="card">
                   <h2>Flat Registry</h2>
                   <p className="sub">Ownership, occupants/tenants, vacancy status and parking passes for every flat — straight from the founder's idea.</p>
                   {admin && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createFlat({ ...fForm, parking: fForm.parking || `P-${fForm.flat}` })).then(() => setFForm({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" })); }}>
@@ -594,18 +596,17 @@ export default function App({ me, onLogout }) {
                   {flats.length === 0 && <div className="empty">No flats in the registry yet.</div>}
                 </div>}
 
-                {can("dues.read.all") && <div className="card" id="maintenance-rates">
+                {can("dues.read.all") && (!dSub || dSub === "maintenance-rates") && <div className="card" id="maintenance-rates">
                   <h2>Maintenance rates</h2>
                   <p className="sub">Monthly maintenance for each social category. A flat takes the category of its block (set under Flats setup).</p>
                   <MaintenanceRates canEdit={can("dues.manage")} onError={setError} onChanged={() => api.dues().then(setDues).catch(() => {})} />
                 </div>}
 
-                {canAny("dues.read.all", "dues.read.own") && <div className="card" id="dues-receipts">
+                {canAny("dues.read.all", "dues.read.own") && (!dSub || dSub === "dues-receipts") && <div className="card" id="dues-receipts">
                   <h2>Dues &amp; receipts</h2>
                   <p className="sub">Record monthly dues, collect payment, and issue a receipt — pending &amp; overdue flats are your reminder list.</p>
                   <div className="dues-bar">
                     <span><b>{inr(dues.filter(d => d.status === "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> collected · <b>{inr(dues.filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> pending ({dues.filter(d => d.status !== "Paid").length} flats)</span>
-                    {admin && <button id="export-csv" type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>}
                   </div>
                   {admin && <form className="form" onSubmit={e => { e.preventDefault(); act(() => api.createDue({ ...dForm, amount: Number(dForm.amount) })).then(() => setDForm({ flat: "", resident: "", amount: "", month: "Dec 2026" })); }}>
                     <input placeholder="Flat no. *" required value={dForm.flat} onChange={e => setDForm({ ...dForm, flat: e.target.value })} />
@@ -646,7 +647,13 @@ export default function App({ me, onLogout }) {
                   {dues.length > 0 && duesMatched.length === 0 && <div className="empty">No dues match “{duesQuery}”.</div>}
                 </div>}
 
-                <ComingSoon name="Suggestion box" />
+                {admin && (!dSub || dSub === "export-csv") && <div className="card" id="export-csv">
+                  <h2>Export CSV</h2>
+                  <p className="sub">Download every due and its status as a CSV file for the accounts team.</p>
+                  <button type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>
+                </div>}
+
+                {!dSub && <ComingSoon name="Suggestion box" />}
                 {false && can("suggestions.read") && <div className="card">
                   <h2>Suggestion Box</h2>
                   <p className="sub">Ideas from owners &amp; tenants — post with your name, or anonymously.</p>
@@ -670,7 +677,7 @@ export default function App({ me, onLogout }) {
                   {suggestions.length === 0 && <div className="empty">No suggestions yet.</div>}
                 </div>}
 
-                <ComingSoon name="Prepaid electricity meters" />
+                {!dSub && <ComingSoon name="Prepaid electricity meters" />}
                 {false && canAny("meters.read.all", "meters.read.own") && <div className="card">
                   <h2>⚡ Prepaid Electricity Meters — Delhi Pilot</h2>
                   <p className="sub">Pay <b>before</b> use — no overdues, no hassle (esp. owner ↔ tenant). Recharge adds balance; “usage” deducts it, like a real prepaid meter wallet. Low balance under ₹300 is flagged for a reminder. Pilot city: <b>Delhi</b> (founder decision) — production would integrate with the Delhi DISCOM/smart-meter system.</p>
