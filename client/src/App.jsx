@@ -146,6 +146,7 @@ export default function App({ me, onLogout }) {
   const [tab, setTab] = useState("Home");
   // Side panel jumps: remember the tab and the section to scroll to (highlight + scroll).
   const [target, setTarget] = useState({ tab: null, anchor: null, n: 0 });
+  const [drawer, setDrawer] = useState(false); // phones: the side panel slides out from the left
   const go = (t, anchor = null) => { setTab(t); setTarget({ tab: t, anchor, n: Date.now() }); };
   useEffect(() => {
     if (!target.anchor) return undefined;
@@ -240,6 +241,9 @@ export default function App({ me, onLogout }) {
     <>
       <header className="topbar">
         <div className="topbar-inner">
+          <button type="button" className="menu-btn" aria-label={drawer ? "Close menu" : "Open menu"} aria-expanded={drawer} onClick={() => setDrawer(d => !d)}>
+            <span aria-hidden="true">☰</span>
+          </button>
           <a className="logo" href="/" title="RWA Sewa home">
             <img className="logo-mark" src="/brand/logo-mark.png" alt="" width="38" height="38" />
             <div><span className="brand-name">RWA Sewa</span><small>Apki society, hamari seva</small></div>
@@ -283,7 +287,7 @@ export default function App({ me, onLogout }) {
       </header>
 
       <div className="app-shell">
-        <SideNav tabs={tabs} tab={tab} target={target} go={go} can={can}
+        <SideNav open={drawer} onClose={() => setDrawer(false)} tabs={tabs} tab={tab} target={target} go={go} can={can}
           badges={admin ? { complaints: stats?.openComplaints ?? 0, dues: stats?.pendingDues ?? 0, approvals: approvalCount, requests: requestCount } : {}}
           actions={{ changePassword: () => { setPwOpen(o => !o); setPwMsg(""); } }} />
       <main className="wrap">
