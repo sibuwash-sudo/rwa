@@ -33,7 +33,8 @@ const GROUPS = [
     { label: "Gate / Visitors", tab: "Gate / Visitors" },
   ] },
   { heading: "Accounts", items: [
-    { label: "Dues & receipts", tab: "Flats & Dues", badge: "dues", needs: "dues.read.all" },
+    { label: "Dues & receipts", tab: "Flats & Dues", anchor: "dues-receipts", badge: "dues", needs: "dues.read.all" },
+    { label: "Maintenance rates", tab: "Flats & Dues", anchor: "maintenance-rates", needs: "dues.read.all" },
     { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
   ] },
   { heading: "Settings", items: [

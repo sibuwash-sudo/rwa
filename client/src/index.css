@@ -487,3 +487,6 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 .choice-set .choice { align-items: flex-start; font-weight: 400; line-height: 1.4; margin: 6px 0; }
 .choice-set .choice span { min-width: 0; }
 @media (max-width: 560px) { .form { grid-template-columns: 1fr; } }
+
+/* Dues search: full width above the list. */
+.dues-search { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; font: inherit; margin: 6px 0 4px; }
