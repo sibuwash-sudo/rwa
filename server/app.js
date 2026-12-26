@@ -1195,6 +1195,24 @@ app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, re
   const keys = accountFlatKeys(db, req.user.id);
   res.json(withCharges(all.filter(d => keys.includes(flatKey(d.flat)))));
 }));
+// Issues a statement: its number in the yearly register (April to March), a fingerprint of its figures, and a signed
+// token for the QR code. The token carries the owner-visible total only, never the platform charge, so the public
+// check page cannot reveal it.
+function issueStatement(db, rows, society, user) {
+  const issued = new Date().toISOString();
+  const flatList = [...new Set(rows.map(r => r.flat))];
+  const total = rows.reduce((t, r) => t + r.payable, 0);
+  const fyStart = new Date(issued).getUTCMonth() >= 3 ? new Date(issued).getUTCFullYear() : new Date(issued).getUTCFullYear() - 1;
+  const fy = `FY${fyStart}-${String((fyStart + 1) % 100).padStart(2, "0")}`;
+  db.statements ||= [];
+  const seq = db.statements.filter(x => x.fy === fy).length + 1;
+  const stmtNo = `RWA/${fy}/${String(seq).padStart(4, "0")}`;
+  const fingerprint = require("crypto").createHash("sha256")
+    .update(JSON.stringify(rows.map(r => [r.id, r.flat, r.month, r.amount, r.paid, r.balance, r.penalty, r.status]))).digest("hex").slice(0, 16).toUpperCase();
+  db.statements.push({ no: stmtNo, fy, seq, issuedTo: user?.username || user?.id || "", flats: flatList, total, issued, fingerprint });
+  const verifyToken = A.signRecord({ n: stmtNo, s: society, t: total, i: issued, f: flatList.join(","), p: fingerprint });
+  return { flatList, total, issued, stmtNo, fingerprint, verifyToken };
+}
 // Complete report for the owner's download: every due of every flat on the account, paid or not, with receipts.
 app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
   const db = await loadDB();
@@ -1204,23 +1222,8 @@ app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
   const rows = reportRowsFor(db, keys, main, society);
   // The record whose name is on the statement, so the tax numbers and the name always come from the same society.
   const rec = (db.societies || []).find(x => String(x.name || "").trim() === society) || currentSocietyRecord(db) || {};
-  const issued = new Date().toISOString();
-  const flatList = [...new Set(rows.map(r => r.flat))];
-  const total = rows.reduce((t, r) => t + r.payable, 0);
-  // Statement number in a yearly sequence (Indian financial year, April to March), e.g. RWA/FY2026-27/0001.
-  // Every statement issued is kept in the register, so the office can trace any copy.
-  const fyStart = new Date(issued).getUTCMonth() >= 3 ? new Date(issued).getUTCFullYear() : new Date(issued).getUTCFullYear() - 1;
-  const fy = `FY${fyStart}-${String((fyStart + 1) % 100).padStart(2, "0")}`;
-  db.statements ||= [];
-  const seq = db.statements.filter(x => x.fy === fy).length + 1;
-  const stmtNo = `RWA/${fy}/${String(seq).padStart(4, "0")}`;
-  // Fingerprint of the figures on the statement: printed on it, so a copy can be matched to the register.
-  const fingerprint = require("crypto").createHash("sha256")
-    .update(JSON.stringify(rows.map(r => [r.id, r.flat, r.month, r.amount, r.paid, r.balance, r.penalty, r.status]))).digest("hex").slice(0, 16).toUpperCase();
-  db.statements.push({ no: stmtNo, fy, seq, issuedTo: req.user.username || req.user.id, flats: flatList, total, issued, fingerprint });
+  const { flatList, total, issued, stmtNo, fingerprint, verifyToken } = issueStatement(db, rows, society, req.user);
   await saveDB(db);
-  // Short keys keep the QR code small. The signature covers every value, so any change makes the code fail.
-  const verifyToken = A.signRecord({ n: stmtNo, s: society, t: total, i: issued, f: flatList.join(","), p: fingerprint });
   res.json({
     society, generatedAt: issued, rows, verifyToken, terms: allTerms(db), gstRate: gstRateOf(db),
     soc: { name: society, addressLine: rec.addressLine || "", locality: rec.locality || "", city: rec.city || "", state: rec.state || "", pincode: rec.pincode || "",
@@ -1300,7 +1303,11 @@ app.get("/api/platform-report", need("societies.manage"), wrap(async (req, res) 
     const platform = Math.round(r.amount * pct / 100);
     return { ...r, platform, platformGst: r.gst > 0 ? Math.round(platform * gstRateOf(db) / 100) : 0 };
   });
-  res.json({ society, generatedAt: new Date().toISOString(), rows, platform: true, platformPercent: pct, gstRate: gstRateOf(db), terms: allTerms(db),
+  // Same statement number, fingerprint and QR as the owner's statement. The QR shows only the owner-visible total.
+  const st = issueStatement(db, rows, society, req.user);
+  await saveDB(db);
+  res.json({ society, generatedAt: st.issued, rows, platform: true, platformPercent: pct, gstRate: gstRateOf(db), terms: allTerms(db),
+    verifyToken: st.verifyToken, statement: { no: st.stmtNo, issued: st.issued, owner: req.user.name || "", total: st.total, flats: st.flatList, fingerprint: st.fingerprint, validDays: 30, upiId: "" },
     soc: { name: society, addressLine: soc.addressLine || "", locality: soc.locality || "", city: soc.city || "", state: soc.state || "", pincode: soc.pincode || "",
       gstNo: soc.gstNo || "", panNo: soc.panNo || "", tanNo: soc.tanNo || "", registrationNo: soc.registrationNo || "", rwaRegistrationNo: soc.rwaRegistrationNo || "" } });
 }));
