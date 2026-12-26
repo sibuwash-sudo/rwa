@@ -267,7 +267,10 @@ export async function buildPdf(rep) {
       doc.saveGraphicsState();
       doc.setGState(new doc.GState({ opacity: 0.09 }));
       doc.setFont("helvetica", "bold"); doc.setFontSize(96); doc.setTextColor(200, 40, 40);
-      doc.text("PENDING", W / 2, 165, { align: "center", angle: 40 });
+      // Text is drawn from its left end, so start it half its length back from the page centre:
+      // the rotated word then sits in the middle of the page.
+      const angle = 40, rad = angle * Math.PI / 180, len = doc.getTextWidth("PENDING");
+      doc.text("PENDING", W / 2 - (len / 2) * Math.cos(rad), 148.5 + (len / 2) * Math.sin(rad), { angle });
       doc.restoreGraphicsState();
     }
     doc.setDrawColor(...TEAL); doc.setLineWidth(0.4); doc.line(M, 284, RIGHT, 284);
