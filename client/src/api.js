@@ -17,7 +17,7 @@ export function getDemo() { return localStorage.getItem(DEMO_KEY) === "1"; }
 export function setDemo(on) { if (on) localStorage.setItem(DEMO_KEY, "1"); else localStorage.removeItem(DEMO_KEY); }
 async function req(path, options = {}) {
   const view = getViewAs();
-  const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": view.flat || "-" } : {};
+  const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": encodeURIComponent(view.flat || "-") } : {};
   const demoHeaders = getDemo() ? { "X-Data-Mode": "demo" } : {};
   const res = await fetch(BASE + path, {
     credentials: "same-origin",
@@ -42,6 +42,7 @@ export const api = {
     changePassword: (b) => req("/api/auth/password", { method: "POST", body: JSON.stringify(b) }),
     googlePending: () => req("/api/auth/google/pending"),
     googleComplete: (b) => req("/api/auth/google/complete", { method: "POST", body: JSON.stringify(b) }),
+    googleFlats: () => req("/api/auth/google/flats"),
   },
   users: (q) => req(`/api/users${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   flatSetup: () => req("/api/flat-setup"),
@@ -64,6 +65,33 @@ export const api = {
   rejectSocRequest: (id, note) => req(`/api/society-requests/${id}/reject`, { method: "POST", body: JSON.stringify({ note }) }),
   approveUser: (id, b) => req(`/api/approvals/${id}/approve`, { method: "POST", body: JSON.stringify(b) }),
   rejectUser: (id) => req(`/api/approvals/${id}/reject`, { method: "POST", body: "{}" }),
+  familyRequests: () => req("/api/family-requests"),
+  claimFlats: () => req("/api/claim/flats"),
+  invites: () => req("/api/invites"),
+  createInvite: (b) => req("/api/invites", { method: "POST", body: JSON.stringify(b) }),
+  revokeInvite: (id) => req(`/api/invites/${id}/revoke`, { method: "POST", body: "{}" }),
+  propertyChoices: () => req("/api/property/choices"),
+  viewAsFlats: () => req("/api/view-as/flats"),
+  maintenanceRates: () => req("/api/maintenance-rates"),
+  saveMaintenanceRates: (rates, upiId) => req("/api/maintenance-rates", { method: "PUT", body: JSON.stringify({ rates, upiId }) }),
+  paymentInfo: () => req("/api/payment-info"),
+  runMonthlyDues: () => req("/api/dues/monthly", { method: "POST", body: "{}" }),
+  propertyLookup: (flat) => req(`/api/property/lookup?flat=${encodeURIComponent(flat)}`),
+  addProperty: (b) => req("/api/property/requests", { method: "POST", body: JSON.stringify(b) }),
+  propertyRequests: () => req("/api/property/requests"),
+  myPropertyRequests: () => req("/api/property/my-requests"),
+  remindPropertyRequest: (id) => req(`/api/property/requests/${id}/remind`, { method: "POST", body: "{}" }),
+  requestDateChange: (b) => req("/api/property/date-requests", { method: "POST", body: JSON.stringify(b) }),
+  dateRequests: () => req("/api/property/date-requests"),
+  remindDateRequest: (id) => req(`/api/property/date-requests/${id}/remind`, { method: "POST", body: "{}" }),
+  approveDateRequest: (id) => req(`/api/property/date-requests/${id}/approve`, { method: "POST", body: "{}" }),
+  rejectDateRequest: (id) => req(`/api/property/date-requests/${id}/reject`, { method: "POST", body: "{}" }),
+  approveProperty: (id) => req(`/api/property/requests/${id}/approve`, { method: "POST", body: "{}" }),
+  rejectProperty: (id) => req(`/api/property/requests/${id}/reject`, { method: "POST", body: "{}" }),
+  switchProperty: (flat) => req("/api/property/switch", { method: "POST", body: JSON.stringify({ flat }) }),
+  submitClaim: (b) => req("/api/claim", { method: "POST", body: JSON.stringify(b) }),
+  approveFamily: (id) => req(`/api/family-requests/${id}/approve`, { method: "POST", body: "{}" }),
+  rejectFamily: (id) => req(`/api/family-requests/${id}/reject`, { method: "POST", body: "{}" }),
   createUser: (b) => req("/api/users", { method: "POST", body: JSON.stringify(b) }),
   updateUser: (id, b) => req(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
   societies: () => req("/api/societies"),

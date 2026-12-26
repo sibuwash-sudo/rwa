@@ -20,6 +20,11 @@ const GROUPS = [
     { label: "Users & Roles", tab: "Users & Roles" },
     { label: "Add new", tab: "Add user" },
   ] },
+  { heading: "Owner", items: [
+    { label: "Main property", tab: "My property", anchor: "main-property" },
+    { label: "Modify", tab: "My property", anchor: "modify-property" },
+    { label: "Add", tab: "My property", anchor: "add-property" },
+  ] },
   { heading: "Flats / Inventory", items: [
     { label: "Flats", tab: "Flats setup", needs: "flats.manage" },
     { label: "Flat types", tab: "Flats setup", anchor: "flat-types", needs: "flats.manage" },
@@ -33,7 +38,10 @@ const GROUPS = [
     { label: "Gate / Visitors", tab: "Gate / Visitors" },
   ] },
   { heading: "Accounts", items: [
-    { label: "Dues & receipts", tab: "Flats & Dues", badge: "dues", needs: "dues.read.all" },
+    // Committee sees every flat's dues; an owner or family member sees their own flat's dues (the server filters).
+    { label: "Dues", tab: "Flats & Dues", anchor: "dues-list", badge: "dues", needsAny: ["dues.read.all", "dues.read.own"] },
+    { label: "Receipts", tab: "Flats & Dues", anchor: "receipts", needsAny: ["dues.read.all", "dues.read.own"] },
+    { label: "Maintenance rates", tab: "Flats & Dues", anchor: "maintenance-rates", needs: "dues.read.all" },
     { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
   ] },
   { heading: "Settings", items: [
@@ -47,7 +55,7 @@ const GROUPS = [
 import { useState } from "react";
 import { COMPLAINTS_ENABLED, NOTICES_ENABLED } from "./features.js";
 
-export default function SideNav({ tabs, tab, target, go, can, badges = {}, actions = {} }) {
+export default function SideNav({ tabs, tab, target, go, can, badges = {}, actions = {}, open = false, onClose = () => {} }) {
   // Each heading opens and closes like a tree branch. Groups start open; a group can be closed.
   const [closed, setClosed] = useState({});
   const toggle = (h) => setClosed(c => ({ ...c, [h]: !c[h] }));
@@ -55,6 +63,7 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
     if (item.tab && !tabs.includes(item.tab)) return false;
     if (item.tab === "Complaints" && !COMPLAINTS_ENABLED) return false;
     if (item.tab === "Notices" && !NOTICES_ENABLED) return false;
+    if (item.needsAny) return item.needsAny.some(p => can(p));
     return !item.needs || can(item.needs);
   };
   // Highlight: a section item is active only while its tab is open and it was the last one picked.
@@ -70,7 +79,9 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
     </>
   );
   return (
-    <aside className="side" aria-label="Sections">
+    <>
+    {open && <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />}
+    <aside className={`side${open ? " open" : ""}`} aria-label="Sections">
       {GROUPS.map(g => {
         const items = g.items.filter(visible);
         if (items.length === 0) return null;
@@ -84,13 +95,13 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
             {items.map(item => {
               const key = `${g.heading}-${item.label}`;
               if (item.href) return <a key={key} className="side-item" href={item.href}>{body(item)}</a>;
-              if (item.action) return <button key={key} type="button" className="side-item" onClick={() => actions[item.action]?.()}>{body(item)}</button>;
+              if (item.action) return <button key={key} type="button" className="side-item" onClick={() => { actions[item.action]?.(); onClose(); }}>{body(item)}</button>;
               const active = isActive(item);
               return (
                 <button key={key} type="button" title={item.hint || item.label}
                   className={`side-item${active ? " active" : ""}`}
                   aria-current={active ? "page" : undefined}
-                  onClick={() => go(item.tab, item.anchor || null)}>
+                  onClick={() => { go(item.tab, item.anchor || null); onClose(); }}>
                   {body(item)}
                 </button>
               );
@@ -100,5 +111,6 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
         );
       })}
     </aside>
+    </>
   );
 }
