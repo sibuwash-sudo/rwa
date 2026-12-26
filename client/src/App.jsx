@@ -379,7 +379,7 @@ export default function App({ me, onLogout }) {
 
             {tab === "Home" && (
               <div className="grid2">
-                {user.role === "owner" && <OwnerDues dues={dues} onError={setError} onOpen={() => go("Flats & Dues", "dues-list")} />}
+                {user.role === "owner" && <OwnerDues onError={setError} onOpen={() => go("Flats & Dues", "dues-list")} />}
                 {user.role === "owner" && <FamilyRequests onError={setError} />}
                 {user.role === "visitor" && <ClaimFlatCard onError={setError} />}
                 {!["rwa_admin", "super_admin", "secretary"].includes(user.role) && !hasOwnFlat(user) && <AddProperty user={user} onError={setError} only="add" />}

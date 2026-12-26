@@ -1173,10 +1173,40 @@ app.post("/api/flats/bulk", need("flats.manage"), wrap(async (req, res) => {
 
 // ---------- RWA dues (record / payment / receipt / reminders) ----------
 // Owners and approved family members see their flat's dues and receipts. Tenants and other roles do not see dues.
+// Every flat on the member's account: the main flat and the other flats added to it.
+const accountFlatKeys = (db, userId) => {
+  const u = (db.users || []).find(x => x.id === userId);
+  if (!u) return [];
+  return [...new Set([u.flat, ...(u.properties || []).map(p => p.flat)].map(flatKey).filter(Boolean))];
+};
 app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
   if (req.user.role === "rwa_admin") await runMonthlyDues(); // the committee's view also creates any missing monthly dues
-  const all = (await loadDB()).dues || [];
-  res.json(isAdmin(req.user) ? all : all.filter(d => ownFlat(req.user, d)));
+  const db = await loadDB();
+  const all = db.dues || [];
+  if (isAdmin(req.user)) return res.json(all);
+  // Owners and family members see the dues of every flat on their account, not only the main flat.
+  const keys = accountFlatKeys(db, req.user.id);
+  res.json(all.filter(d => keys.includes(flatKey(d.flat))));
+}));
+// The owner's front page: each unpaid due of the account's flats, with what is paid and what is left.
+app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const society = societyNames(db)[0] || "";
+  const keys = accountFlatKeys(db, req.user.id);
+  const main = flatKey(req.user.flat);
+  const flats = keys.map(key => {
+    const reg = (db.flats || []).find(f => flatKey(f.flat) === key);
+    const dues = (db.dues || [])
+      .filter(d => flatKey(d.flat) === key && d.status !== "Paid")
+      .map(d => {
+        const paid = duePaid(db, d.id);
+        return { id: d.id, flat: d.flat, month: d.month || "", dueDate: d.dueDate || "", amount: Number(d.amount || 0), paid, balance: Math.max(0, Number(d.amount || 0) - paid), status: d.status || "Pending" };
+      })
+      .filter(d => d.balance > 0)
+      .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+    return { flat: reg?.flat || key.toUpperCase(), society, category: reg ? flatCategory(db, reg) : "", main: key === main, dues };
+  }).sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
+  res.json({ society, flats, multi: flats.length > 1, total: flats.reduce((t, f) => t + f.dues.reduce((s, d) => s + d.balance, 0), 0) });
 }));
 app.post("/api/dues", need("dues.manage"), wrap(async (req, res) => {
   if (!req.body?.flat || !req.body?.amount) return res.status(400).json({ error: "flat and amount are required" });
