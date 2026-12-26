@@ -15,8 +15,10 @@ const ROLE_OPTIONS = [
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
 
 function PendingCard({ person, isSuper, onDone, onError }) {
-  const [role, setRole] = useState("");
-  const [flat, setFlat] = useState(person.flat || "");
+  const claim = person.claim;
+  const ownerClaim = claim?.kind === "owner";
+  const [role, setRole] = useState(ownerClaim ? "owner" : "");
+  const [flat, setFlat] = useState(claim?.flat || person.flat || "");
   const [busy, setBusy] = useState(false);
   const needsFlat = role === "owner" || role === "tenant";
   const options = isSuper ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }] : ROLE_OPTIONS;
@@ -40,12 +42,13 @@ function PendingCard({ person, isSuper, onDone, onError }) {
         <span className="meta">Requested {fmt(person.requestedAt)}</span>
       </div>
       <div className="meta">{[person.email, person.phone && `Mobile ${person.phone}`, person.flat && `Flat ${person.flat} (as entered)`].filter(Boolean).join(" · ") || "No details given"}</div>
+      {ownerClaim && <div className="meta"><b>Says they own flat {claim.flat}</b> · {claim.occupancy}. Check the flat is theirs, then approve. A flat can have only one owner account.</div>}
       <div className="actions" style={{ marginTop: 10 }}>
         <select value={role} onChange={e => setRole(e.target.value)} aria-label="Role to give">
           <option value="">Choose a role…</option>
           {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
-        {needsFlat && <input placeholder="Flat (e.g. A-103) *" value={flat} onChange={e => setFlat(e.target.value)} />}
+        {needsFlat && <input placeholder="Flat (e.g. A-103) *" value={flat} readOnly={ownerClaim} onChange={e => setFlat(e.target.value)} />}
         <button className="btn small" disabled={busy || !role || (needsFlat && !flat.trim())} onClick={approve}>Approve ✓</button>
         <button className="btn small secondary" disabled={busy} onClick={reject}>Reject</button>
       </div>
