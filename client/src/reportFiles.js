@@ -8,16 +8,19 @@ const dayMonthYear = (iso) => iso ? new Date(iso + "T00:00:00Z").toLocaleDateStr
 const inr = (n) => Number(n || 0).toLocaleString("en-IN");
 
 // Totals and the pendency period, from the rows that still have a balance.
+// Platform report rows carry the platform charge. Its total is that charge (on payments) and its GST, not the dues.
+const isPlatformRows = (rows) => rows.some(r => r.platform !== undefined);
+const chargeOf = (r) => Number(r.platform || 0) + Number(r.platformGst || 0);
 export function pendencySummary(rows) {
-  const open = rows.filter(r => Number(r.balance) > 0);
+  const platform = isPlatformRows(rows);
+  const open = platform ? rows.filter(r => chargeOf(r) > 0) : rows.filter(r => Number(r.balance) > 0);
   // Due date when the due has one, otherwise the month the due is for (e.g. "Jan 2025").
   const monthIso = (m) => { const d = new Date("1 " + m + " UTC"); return isNaN(d) ? "" : d.toISOString().slice(0, 10); };
   const dates = open.map(r => r.dueDate || monthIso(r.month || "")).filter(Boolean).sort();
   const from = dates[0] || "", to = dates[dates.length - 1] || "";
   const flats = new Set(open.map(r => r.flat)).size;
   return {
-    // The platform charge (platform report only) is added to each unpaid due, with its GST.
-    total: open.reduce((t, r) => t + Number(r.payable ?? r.balance ?? 0) + Number(r.platform || 0) + Number(r.platformGst || 0), 0),
+    total: platform ? open.reduce((t, r) => t + chargeOf(r), 0) : open.reduce((t, r) => t + Number(r.payable ?? r.balance ?? 0), 0),
     count: open.length,
     flats,
     from, to,
@@ -72,7 +75,7 @@ export function buildXlsx(rep) {
   const title = platform ? "RWA Sewa — Platform charge report" : "RWA Sewa — Complete dues report";
 
   // Sheet 1: one line per flat.
-  const sumHead = [[platform ? "RWA Sewa — Platform charge report" : "RWA Sewa — Dues summary"], ["Society", rep.society || ""], ["Total payable", s.total], ["Pending period", s.period || "No dues pending"], []];
+  const sumHead = [[platform ? "RWA Sewa — Platform charge report" : "RWA Sewa — Dues summary"], ["Society", rep.society || ""], [platform ? "Platform charge due" : "Total payable", s.total], ["Pending period", s.period || "No dues pending"], []];
   const sumTable = [["Flat No.", "Block", "Category", "Main", "Due duration", "Penalty", "Total payable"],
     ...flats.map(f => [f.flat, f.block || "", f.category || "", f.main ? "Yes" : "No", f.duration, f.penalty || 0, f.total]),
     ["Total", "", "", "", "", flats.reduce((t, f) => t + (f.penalty || 0), 0), s.total]];
@@ -84,7 +87,7 @@ export function buildXlsx(rep) {
 
   // Sheet 2: every due, paid and unpaid, with serial numbers and a heading per flat.
   const det = buildDetail(rep.rows, platform);
-  const head = [[title], ["Society", rep.society || ""], ["Pending period", s.period || "No dues pending"], ["Total payable", s.total],
+  const head = [[title], ["Society", rep.society || ""], ["Pending period", s.period || "No dues pending"], [platform ? "Platform charge due" : "Total payable", s.total],
     ["Flats", [...new Set(rep.rows.map(r => r.flat))].join(", ")], ["Generated", dayMonthYear(rep.generatedAt?.slice(0, 10))], []];
   const detail = buildDetail(rep.rows, platform, (n) => n);
   const body = detail.body.map(r => (r.group !== undefined ? [r.group] : r));
@@ -100,7 +103,7 @@ export function buildXlsx(rep) {
   const terms = [["RWA Sewa — Charges applied"], ["Society", rep.society || ""], ["GST rate", `${rep.gstRate || 0}%`],
     ["Dues issued on", "1st of each month"], ["Pay by", "15th of each month"], [],
     ["Category", "Penalty on delay", "GST"], ...termsRows(rep)];
-  if (platform) terms.push([], ["Platform charge", `${rep.platformPercent || 0}% of each unpaid due, including its GST; GST on the charge where the due has GST`, `Total ${detail.sum.platform + detail.sum.platformGst}`]);
+  if (platform) terms.push([], ["Platform charge", `${rep.platformPercent || 0}% of each payment received, with GST on the charge where the due has GST`, `Total ${detail.sum.platform + detail.sum.platformGst}`]);
   const tws = XLSX.utils.aoa_to_sheet(terms);
   tws["!cols"] = [16, 80, 20].map(w => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, tws, "Charges");
@@ -116,7 +119,7 @@ export function flatSummary(rows) {
   const byFlat = new Map();
   for (const r of rows) {
     if (!byFlat.has(r.flat)) byFlat.set(r.flat, { flat: r.flat, block: r.block || "", category: r.category || "", main: !!r.main, open: [] });
-    if (Number(r.balance) > 0) byFlat.get(r.flat).open.push(r);
+    if (isPlatformRows(rows) ? chargeOf(r) > 0 : Number(r.balance) > 0) byFlat.get(r.flat).open.push(r);
   }
   return [...byFlat.values()]
     .map(f => {
@@ -262,7 +265,7 @@ export async function buildPdf(rep) {
   }
 
   doc.setFillColor(232, 242, 240); doc.roundedRect(118, 60, RIGHT - 118, 26, 2, 2, "F");
-  doc.setFont(F, "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text("TOTAL DUE", 124, 66);
+  doc.setFont(F, "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text(rep.platform ? "PLATFORM CHARGE" : "TOTAL DUE", 124, 66);
   doc.setFontSize(17); doc.setTextColor(...INK); doc.text(money(s.total), RIGHT - 4, 82, { align: "right" });
   doc.setFont(F, "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
   doc.text(`${s.count} ${s.count === 1 ? "due" : "dues"} · ${flats.length} ${flats.length === 1 ? "flat" : "flats"}`, RIGHT - 4, 73, { align: "right" });
@@ -322,7 +325,7 @@ export async function buildPdf(rep) {
   });
   if (rep.platform) {
     doc.setFont(F, "normal"); doc.setFontSize(8); doc.setTextColor(...INK);
-    doc.text(`Platform charge: ${rep.platformPercent || 0}% of each unpaid due, including its GST; GST on the charge where the due has GST. Total ${money(det.sum.platform + det.sum.platformGst)}.`, M, doc.lastAutoTable.finalY + 6, { maxWidth: RIGHT - M });
+    doc.text(`Platform charge: ${rep.platformPercent || 0}% of each payment received, with GST on the charge where the due has GST. Total ${money(det.sum.platform + det.sum.platformGst)}.`, M, doc.lastAutoTable.finalY + 6, { maxWidth: RIGHT - M });
   }
   doc.setFont(F, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
   const noteY = doc.lastAutoTable.finalY + (rep.platform ? 11 : 6);
