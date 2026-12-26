@@ -58,6 +58,19 @@ export function duesCsv(dues) {
   const rows = dues.map((d) => [d.flat, d.resident, d.month, d.amount, d.status, d.receiptNo || "", d.paidAt || ""]);
   return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
 }
+// The owner's full report: every due of every flat on the account, paid or not, with receipts.
+export function accountReportCsv(rows) {
+  const head = ["Society", "Flat", "Main flat", "Social category", "Month", "Due date", "Amount", "Paid", "Balance", "Status", "Receipt No", "Paid At"];
+  const body = rows.map((r) => [r.society, r.flat, r.main ? "Yes" : "No", r.category || "", r.month, r.dueDate, r.amount, r.paid, r.balance, r.status, r.receiptNo, r.paidAt]);
+  return [head, ...body].map((r) => r.map(csvCell).join(",")).join("\r\n");
+}
+export function downloadText(text, filename, type = "text/csv;charset=utf-8") {
+  const blob = new Blob(["\ufeff" + text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export function downloadCsv(dues, filename = "rwa-dues.csv") {
   const blob = new Blob(["\ufeff" + duesCsv(dues)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);

@@ -980,6 +980,17 @@ test("owner home: a member with two flats sees the dues of both in the summary, 
   const list = await jm.go("GET", "/api/dues");
   assert.ok(list.data.some(d => d.id === d1.id) && list.data.some(d => d.id === d2.id), "Dues screen shows both flats");
 
+  assert.equal((await committee.req("POST", `/api/dues/${d1.id}/payments`, { amount: 700, mode: "upi", reference: "UPI-FULL" })).status, 201);
+  const report = await jm.go("GET", "/api/my-dues-report");
+  assert.equal(report.status, 200);
+  const r1 = report.data.rows.find(r => r.id === d1.id), r2 = report.data.rows.find(r => r.id === d2.id);
+  assert.ok(r1 && r2, "report lists both dues");
+  assert.equal(r2.paid, 300);
+  assert.equal(r2.balance, 600);
+  assert.equal(r2.amount, 900);
+  assert.equal(r1.status, "Paid", "a fully paid due is in the report");
+  assert.match(r1.receiptNo, /^RS-2026-\d+$/);
+
   const ownerSum = await owner.req("GET", "/api/my-dues-summary");
   assert.equal(ownerSum.status, 200);
   assert.ok(!ownerSum.data.flats.some(f => f.dues.some(d => d.id === d1.id || d.id === d2.id)), "another owner does not see these dues");

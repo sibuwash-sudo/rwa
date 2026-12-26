@@ -75,6 +75,7 @@ export const api = {
   saveMaintenanceRates: (rates, upiId) => req("/api/maintenance-rates", { method: "PUT", body: JSON.stringify({ rates, upiId }) }),
   paymentInfo: () => req("/api/payment-info"),
   myDuesSummary: () => req("/api/my-dues-summary"),
+  myDuesReport: () => req("/api/my-dues-report"),
   runMonthlyDues: () => req("/api/dues/monthly", { method: "POST", body: "{}" }),
   propertyLookup: (flat) => req(`/api/property/lookup?flat=${encodeURIComponent(flat)}`),
   addProperty: (b) => req("/api/property/requests", { method: "POST", body: JSON.stringify(b) }),
