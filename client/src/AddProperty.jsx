@@ -58,7 +58,10 @@ export default function AddProperty({ user, onError }) {
 
           {look?.found && (
             <div className="item full">
-              <div className="meta"><b>Block:</b> {look.block || "—"} · <b>Floor:</b> {look.floor || "—"} · <b>Type:</b> {look.type || "—"}</div>
+              <div className="meta"><b>Block:</b> {look.block || "—"} · <b>Floor:</b> {look.floor || "—"} · <b>Type:</b> {look.type || "—"} · <b>Category:</b> {look.category || "Not set by the society"}</div>
+              <div className="meta" style={{ marginTop: 6 }}>{look.maintenance
+                ? <><b>Maintenance:</b> ₹{Number(look.maintenance).toLocaleString("en-IN")} per month</>
+                : "Monthly maintenance is not set for this category yet."}</div>
             </div>
           )}
           {look && !look.found && (

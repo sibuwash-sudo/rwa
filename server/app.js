@@ -1175,6 +1175,7 @@ app.post("/api/flats/bulk", need("flats.manage"), wrap(async (req, res) => {
 // ---------- RWA dues (record / payment / receipt / reminders) ----------
 // Owners see their own flat's dues and receipts. Tenants and other roles do not see dues.
 app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
+  if (req.user.role === "rwa_admin") await runMonthlyDues(); // the committee's view also creates any missing monthly dues
   const all = (await loadDB()).dues || [];
   res.json(isAdmin(req.user) ? all : all.filter(d => ownFlat(req.user, d)));
 }));
@@ -1370,6 +1371,72 @@ if (fs.existsSync(clientDist)) {
     res.type("html").send(`<h1>RWA Sewa API running</h1><p>Client not built yet. Run <code>npm run build</code> or start the dev client.</p>`));
 }
 
+// ---------- maintenance by social category ----------
+// The committee sets one monthly amount per category (EWS, LIG, MIG, HIG, Commercial, Other) for the society.
+// A flat's amount comes from its block's category. Each month a due is created for every flat with a rate.
+const MAINT_MAX = 1000000;
+const maintenanceRates = (db) => {
+  const rates = currentSocietyRecord(db)?.categoryRates || {};
+  const out = {};
+  for (const c of BLOCK_CATEGORIES) out[c] = Number(rates[c]) > 0 ? Number(rates[c]) : null;
+  return out;
+};
+app.get("/api/maintenance-rates", need("dues.read.all"), wrap(async (req, res) => {
+  res.json({ rates: maintenanceRates(await loadDB()) });
+}));
+app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => {
+  const input = req.body?.rates;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return res.status(400).json({ error: "rates must be an object" });
+  const rates = {};
+  for (const c of BLOCK_CATEGORIES) {
+    const v = input[c];
+    if (v === undefined || v === null || v === "") { rates[c] = null; continue; }
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > MAINT_MAX) return res.status(400).json({ error: `${c}: enter an amount from 0 to ${MAINT_MAX}` });
+    rates[c] = n === 0 ? null : Math.round(n);
+  }
+  const db = await loadDB();
+  const soc = currentSocietyRecord(db);
+  if (!soc) return res.status(400).json({ error: "Add the society details first." });
+  soc.categoryRates = rates; await saveDB(db);
+  res.json({ rates: maintenanceRates(db) });
+}));
+// Today's date in India (YYYY-MM-DD) and the month label used by dues, e.g. "Dec 2026".
+const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const monthLabelOf = (iso) => new Date(iso + "T00:00:00Z").toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+// Creates this month's maintenance due for each flat whose category has a rate. Idempotent: a flat that already has
+// a due for the month is skipped, so running it again creates nothing new.
+function addMonthlyDues(db) {
+  const rates = maintenanceRates(db);
+  const today = todayIST();
+  const month = monthLabelOf(today);
+  const dueDate = `${today.slice(0, 7)}-10`;
+  db.dues ||= [];
+  let created = 0;
+  for (const f of db.flats || []) {
+    const key = flatKey(f.flat);
+    if (!key) continue;
+    const rate = rates[flatCategory(db, f)];
+    if (!rate) continue;
+    if (db.dues.some(d => flatKey(d.flat) === key && d.month === month)) continue;
+    const owner = ownerAccountFor(db, key);
+    db.dues.unshift({ id: uid("d"), flat: f.flat, resident: owner?.name || "", amount: rate, month, dueDate, status: "Pending", receiptNo: null, paidAt: null, source: "category" });
+    created++;
+  }
+  return { month, created };
+}
+async function runMonthlyDues() {
+  const db = await loadDB();
+  const result = addMonthlyDues(db);
+  if (result.created) await saveDB(db);
+  return result;
+}
+app.post("/api/dues/monthly", need("dues.manage"), wrap(async (req, res) => {
+  res.json(await runMonthlyDues());
+}));
+// Also checked every hour, so dues appear on the 1st even when nobody opens the committee screen.
+setInterval(() => { runMonthlyDues().catch(e => console.error("Monthly dues:", e.message)); }, 60 * 60 * 1000).unref();
+
 module.exports = app;
 
 // ---------- family members: the flat's owner account approves or rejects ----------
@@ -1473,6 +1540,8 @@ app.get("/api/owner-preview", wrap(async (req, res) => {
 // An account can hold several flats; it works on one at a time (the one chosen with "Switch").
 const propertyAccount = (u) => (u && u.role !== "rwa_admin" && u.role !== "super_admin" && u.role !== "secretary");
 const blockName = (db, f) => (db.blocks || []).find(b => b.id === f.blockId)?.name || "";
+// A flat's social category is its block's category (EWS, LIG, MIG, HIG, Commercial, Other), if set.
+const flatCategory = (db, f) => (db.blocks || []).find(b => b.id === f.blockId)?.category || "";
 const floorLabel = (db, f) => (db.floors || []).find(x => x.id === f.floorId)?.label || "";
 const typeName = (db, f) => (db.flatTypes || []).find(t => t.id === f.typeId)?.name || f.config || "";
 // Society names from the societies list; the old single-society record is the fallback.
@@ -1498,7 +1567,7 @@ app.get("/api/property/lookup", wrap(async (req, res) => {
   const flat = flatKey(req.query.flat);
   const f = flat && registryFlat(db, flat);
   if (!f) return res.json({ found: false, flat, committee: committeeContacts(db) });
-  res.json({ found: true, flat: f.flat, society: societyNames(db)[0] || "", block: blockName(db, f), floor: floorLabel(db, f), type: typeName(db, f) });
+  res.json({ found: true, flat: f.flat, society: societyNames(db)[0] || "", block: blockName(db, f), floor: floorLabel(db, f), type: typeName(db, f), category: flatCategory(db, f), maintenance: maintenanceRates(db)[flatCategory(db, f)] ?? null });
 }));
 app.post("/api/property/requests", wrap(async (req, res) => {
   if (!propertyAccount(req.user)) return res.status(403).json({ error: "The committee does not add properties here." });
