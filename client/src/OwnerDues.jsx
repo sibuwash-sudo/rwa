@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { startPayment } from "./upi.js";
-import { downloadXlsx, downloadPdf, pendencySummary } from "./reportFiles.js";
+import { downloadXlsx, downloadPdf, pendencySummary, flatSummary } from "./reportFiles.js";
 
-// Owner's home: the unpaid dues of every flat on the account. A compact breakup table sits under the total,
-// then the Pay option. Society, flat and social category are shown only when the account has more than one flat.
+// Owner's home: a summary of the unpaid dues, one line per flat (Flat No., Block, Due Duration, Total Due).
+// The complete report (every due, paid and unpaid) is downloaded as XLS or PDF.
 const rupees = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
-const dueDay = (iso) => iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }) : "";
-const SHOWN = 12;
 
 // Small file-type badge for the report buttons (XLS green, PDF red).
 function FileIcon({ kind }) {
@@ -25,16 +23,18 @@ function FileIcon({ kind }) {
 export default function OwnerDues({ onOpen, onError }) {
   const [sum, setSum] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [all, setAll] = useState(false);
   useEffect(() => {
     api.myDuesSummary().then(setSum).catch(e => onError(e.message));
   }, []);
   if (!sum) return <div className="card" id="owner-dues"><h2>Your dues</h2><div className="empty">Loading…</div></div>;
 
-  // Each row: one unpaid due of one flat. Flats in the table are ordered main first.
-  const rows = sum.flats.flatMap(f => f.dues.map(d => ({ ...d, society: sum.society, category: f.category || "Not set" })));
+  // Unpaid dues of every flat on the account, as rows for the summary.
+  const rows = sum.flats.flatMap(f => f.dues.map(d => ({ ...d, society: sum.society, block: f.block || "", main: f.main, category: f.category || "" })));
   const count = rows.length;
-  const shown = all ? rows : rows.slice(0, SHOWN);
+  const flats = flatSummary(rows);
+  const s = pendencySummary(rows);
+  const flatCount = sum.flats.length;
+
   const payAll = async () => {
     setBusy(true);
     try {
@@ -43,14 +43,12 @@ export default function OwnerDues({ onOpen, onError }) {
       if (err) onError(err);
     } catch (e) { onError(e.message); } finally { setBusy(false); }
   };
-  const flatCount = sum.flats.length;
-  const period = pendencySummary(rows).period;
-  // Full report (all dues, paid and unpaid) for the XLS and PDF downloads.
+  // Complete report (all dues, paid and unpaid) for the downloads.
   const download = async (kind) => {
     setBusy(true);
     try {
       const rep = await api.myDuesReport();
-      if (kind === "xlsx") downloadXlsx(rep); else downloadPdf(rep);
+      if (kind === "xlsx") downloadXlsx(rep); else await downloadPdf(rep);
     } catch (e) { onError(e.message); } finally { setBusy(false); }
   };
 
@@ -59,57 +57,45 @@ export default function OwnerDues({ onOpen, onError }) {
       <h2>Your dues</h2>
       <p className="sub">{count === 0
         ? (flatCount > 1 ? `No dues pending for your ${flatCount} flats.` : "No dues pending for your flat.")
-        : `${rupees(sum.total)} pending on ${count} ${count === 1 ? "due" : "dues"}${flatCount > 1 ? ` across ${flatCount} flats` : ""}.`}</p>
-
-      {count > 0 && <p className="sub" style={{ marginTop: -8, marginBottom: 10 }}><b>Pending period:</b> {period}</p>}
+        : `${rupees(s.total)} pending on ${count} ${count === 1 ? "due" : "dues"}${flatCount > 1 ? ` across ${flatCount} flats` : ""}.`}</p>
+      {count > 0 && <p className="sub" style={{ marginTop: -8, marginBottom: 10 }}><b>Pending period:</b> {s.period}</p>}
 
       {count > 0 && (
         <div className="table-wrap dues-breakup">
           <table>
             <thead>
               <tr>
-                {sum.multi && <th>Society</th>}
-                {sum.multi && <th>Flat</th>}
-                {sum.multi && <th>Category</th>}
-                <th>Month</th>
-                <th className="num">Amount</th>
-                <th className="num">Paid</th>
-                <th className="num">Balance</th>
+                <th>Flat No.</th>
+                <th>Block</th>
+                <th>Due Duration</th>
+                <th className="num">Total Due</th>
               </tr>
             </thead>
             <tbody>
-              {shown.map(r => (
-                <tr key={r.id}>
-                  {sum.multi && <td>{r.society}</td>}
-                  {sum.multi && <td>{r.flat}{sum.flats.find(f => f.flat === r.flat)?.main ? " (main)" : ""}</td>}
-                  {sum.multi && <td>{r.category}</td>}
-                  <td>{r.month || "—"}{r.dueDate ? <span className="meta"> · due {dueDay(r.dueDate)}</span> : null}</td>
-                  <td className="num">{rupees(r.amount)}</td>
-                  <td className="num">{r.paid ? rupees(r.paid) : "—"}</td>
-                  <td className="num"><b>{rupees(r.balance)}</b></td>
+              {flats.filter(f => f.total > 0).map(f => (
+                <tr key={f.flat}>
+                  <td>{f.flat}{f.main ? " (main)" : ""}</td>
+                  <td>{f.block || "—"}</td>
+                  <td>{f.duration}</td>
+                  <td className="num"><b>{rupees(f.total)}</b></td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={sum.multi ? 6 : 4}><b>Total pending</b></td>
-                <td className="num"><b>{rupees(sum.total)}</b></td>
+                <td colSpan={3}><b>Total due</b></td>
+                <td className="num"><b>{rupees(s.total)}</b></td>
               </tr>
             </tfoot>
           </table>
-          {rows.length > SHOWN && (
-            <button className="btn small secondary" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>
-              {all ? "Show fewer" : `Show all ${rows.length} dues`}
-            </button>
-          )}
         </div>
       )}
 
       {count > 0 && <p className="sub" style={{ marginTop: 10, marginBottom: 0 }}>Pay with a UPI app. After you pay, the RWA office confirms it and issues the receipt.</p>}
       <div className="actions" style={{ marginTop: 10 }}>
-        {count > 0 && <button className="btn small" disabled={busy} onClick={payAll}>{busy ? "Opening…" : `Pay dues ${rupees(sum.total)}`}</button>}
-        <button className="btn small secondary" disabled={busy} onClick={() => download("xlsx")} aria-label="Download Report as XLS"><FileIcon kind="XLS" /> Report XLS</button>
-        <button className="btn small secondary" disabled={busy} onClick={() => download("pdf")} aria-label="Download Report as PDF"><FileIcon kind="PDF" /> Report PDF</button>
+        {count > 0 && <button className="btn small" disabled={busy} onClick={payAll}>{busy ? "Opening…" : `Pay dues ${rupees(s.total)}`}</button>}
+        <button className="btn small secondary" disabled={busy} onClick={() => download("xlsx")} aria-label="Download complete report as XLS"><FileIcon kind="XLS" /> Report XLS</button>
+        <button className="btn small secondary" disabled={busy} onClick={() => download("pdf")} aria-label="Download complete report as PDF"><FileIcon kind="PDF" /> Report PDF</button>
         <button className="btn small secondary" onClick={onOpen}>Open dues &amp; receipts</button>
       </div>
     </div>
