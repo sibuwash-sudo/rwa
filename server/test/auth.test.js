@@ -795,6 +795,7 @@ test("add property: flat must be in the registry (else committee contacts); bloc
   const found = await jp.go("GET", "/api/property/lookup?flat=d-1101");
   assert.equal(found.data.found, true);
   assert.equal(found.data.flat, "D-1101");
+  assert.equal(typeof found.data.category, "string", "lookup returns the social category");
   const missing = await jp.go("GET", "/api/property/lookup?flat=ZZ-404");
   assert.equal(missing.data.found, false);
   assert.ok(Array.isArray(missing.data.committee) && missing.data.committee.length > 0, "committee contacts shown");
@@ -856,4 +857,36 @@ test("add property: the society dropdown lists every society the super admin has
   const choices = await member.go("GET", "/api/property/choices");
   assert.ok(choices.data.societies.includes("Sector 9 Park"), "new society is in the dropdown");
   assert.ok(choices.data.societies.length >= 2, "all societies, not only the first");
+});
+
+test("maintenance by category: committee sets rates; flat shows its category and amount; monthly dues follow the category", async () => {
+  const committee = await login(...USERS.committee);
+  const owner = await login(...USERS.owner);
+  const bad = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: -5 } });
+  assert.equal(bad.status, 400);
+  assert.equal((await owner.req("PUT", "/api/maintenance-rates", { rates: { MIG: 1500 } })).status, 403, "owners cannot set rates");
+  const set = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 300, MIG: 1500, HIG: "" } });
+  assert.equal(set.status, 200);
+  assert.equal(set.data.rates.MIG, 1500);
+  assert.equal(set.data.rates.HIG, null, "empty means no rate");
+  // A block in the MIG category, with one flat placed in it.
+  const blk = await committee.req("POST", "/api/blocks", { name: "Tower MIG Test", category: "MIG" });
+  assert.equal(blk.status, 201);
+  const fl = await committee.req("POST", "/api/flats", { flat: "T-901" });
+  assert.equal(fl.status, 201);
+  assert.equal((await committee.req("PATCH", `/api/flats/${fl.data.id}/location`, { blockId: blk.data.id })).status, 200);
+  const look = await owner.req("GET", "/api/property/lookup?flat=T-901");
+  assert.equal(look.data.found, true);
+  assert.equal(look.data.category, "MIG");
+  assert.equal(look.data.maintenance, 1500, "the flat shows the amount for its category");
+  const first = await committee.req("POST", "/api/dues/monthly", {});
+  assert.equal(first.status, 200);
+  assert.ok(first.data.created >= 1, "monthly dues are created");
+  const dues = await committee.req("GET", "/api/dues");
+  const mine = dues.data.filter(d => d.flat === "T-901" && d.source === "category");
+  assert.equal(mine.length, 1, "one due for the flat this month");
+  assert.equal(mine[0].amount, 1500);
+  assert.equal(mine[0].status, "Pending");
+  const again = await committee.req("POST", "/api/dues/monthly", {});
+  assert.equal(again.data.created, 0, "running again creates nothing new");
 });

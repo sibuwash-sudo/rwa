@@ -80,6 +80,7 @@ function ViewAsPicker({ viewingAs, currentRole, currentFlat }) {
 import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
+import MaintenanceRates from "./MaintenanceRates.jsx";
 import { COMPLAINTS_ENABLED, NOTICES_ENABLED } from "./features.js";
 
 const TABS = ["Overview", "Home", "Approvals", "Request changes", "Office-bearers", "Pending requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Flats setup", "Societies"];
@@ -590,6 +591,7 @@ export default function App({ me, onLogout }) {
                 {canAny("dues.read.all", "dues.read.own") && <div className="card">
                   <h2>RWA Dues</h2>
                   <p className="sub">Record monthly dues, collect payment, and issue a receipt — pending &amp; overdue flats are your reminder list.</p>
+                  {can("dues.read.all") && <MaintenanceRates canEdit={can("dues.manage")} onError={setError} onChanged={() => api.dues().then(setDues).catch(() => {})} />}
                   <div className="dues-bar">
                     <span><b>{inr(dues.filter(d => d.status === "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> collected · <b>{inr(dues.filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> pending ({dues.filter(d => d.status !== "Paid").length} flats)</span>
                     {admin && <button id="export-csv" type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>}
