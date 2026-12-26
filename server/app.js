@@ -103,7 +103,7 @@ const ownFlat = (u, item, key = "flat") => !!u && item[key] === u.flat;
 
 // Public API routes. Everything else under /api needs a signed-in user.
 // stats is public on purpose: aggregate counts only, used by the landing page.
-const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", "/auth/roles", "/auth/me",
+const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", "/auth/roles", "/auth/me", "/report-verify",
   "/auth/google/start", "/auth/google/callback", "/auth/google/pending", "/auth/google/complete"]);
 app.use("/api", (req, res, next) => (PUBLIC_API.has(req.path) ? next() : requireUser(req, res, next)));
 
@@ -504,6 +504,11 @@ const societyFields = (req) => {
   // GSTIN: 15 characters, e.g. 07AAAAA0000A1Z5. Blank is allowed (not every society has one).
   const gstNo = trimTo(b.gstNo, 15).toUpperCase();
   if (gstNo && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNo)) return { error: "GST number must be a valid 15-character GSTIN" };
+  // PAN: 10 characters (AAAAA9999A). TAN: 10 characters (AAAA99999A). Blank is allowed.
+  const panNo = trimTo(b.panNo, 10).toUpperCase();
+  if (panNo && !/^[A-Z]{5}\d{4}[A-Z]$/.test(panNo)) return { error: "PAN must be 10 characters, for example AAAPL1234C" };
+  const tanNo = trimTo(b.tanNo, 10).toUpperCase();
+  if (tanNo && !/^[A-Z]{4}\d{5}[A-Z]$/.test(tanNo)) return { error: "TAN must be 10 characters, for example DELA12345B" };
   const latitude = numOrNull(b.latitude), longitude = numOrNull(b.longitude);
   if ((latitude === null) !== (longitude === null)) return { error: "Enter both latitude and longitude, or neither" };
   if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) return { error: "Latitude must be between -90 and 90" };
@@ -519,7 +524,7 @@ const societyFields = (req) => {
   const amenities = (Array.isArray(b.amenities) ? b.amenities : []).map(a => trimTo(a, 40)).filter(a => SOCIETY_AMENITIES.includes(a));
   return { fields: {
     name, area, city, towers, flats,
-    type, yearBuilt, registrationNo: trimTo(b.registrationNo, 60), rwaRegistrationNo: trimTo(b.rwaRegistrationNo, 60), gstNo,
+    type, yearBuilt, registrationNo: trimTo(b.registrationNo, 60), rwaRegistrationNo: trimTo(b.rwaRegistrationNo, 60), gstNo, panNo, tanNo,
     addressLine: trimTo(b.addressLine, 200), locality: trimTo(b.locality, 100), state: trimTo(b.state || "Delhi", 60), pincode,
     landmark: trimTo(b.landmark, 160), nearestMetro: trimTo(b.nearestMetro, 120), latitude, longitude,
     amenities: [...new Set(amenities)], maintenanceMonthly: maintenance,
@@ -664,7 +669,7 @@ app.post("/api/approvals/:id/reject", need("users.manage"), wrap(async (req, res
 // elected representative with a tenure, or ending an old one). Nothing changes until the super admin approves.
 // Ending a tenure removes that person's committee access, unless they hold another current office-bearer post.
 const COMMITTEE_TITLES = ["Chairman", "President", "Secretary", "Treasurer"];
-const DETAIL_KEYS = ["name", "type", "area", "city", "towers", "flats", "yearBuilt", "registrationNo", "rwaRegistrationNo", "gstNo", "addressLine", "locality", "state", "pincode", "landmark", "nearestMetro", "latitude", "longitude", "amenities", "maintenanceMonthly", "officePhone", "officeEmail", "website", "notes"];
+const DETAIL_KEYS = ["name", "type", "area", "city", "towers", "flats", "yearBuilt", "registrationNo", "rwaRegistrationNo", "gstNo", "panNo", "tanNo", "addressLine", "locality", "state", "pincode", "landmark", "nearestMetro", "latitude", "longitude", "amenities", "maintenanceMonthly", "officePhone", "officeEmail", "website", "notes"];
 const officeBearersView = (rec) => (rec.chairpersons || []).map(c => ({ id: c.id, title: c.title, name: c.name, phone: maskPhone(c.phone), email: c.email || "", tenureStart: c.tenureStart || "", tenureEnd: c.tenureEnd || "", userId: c.userId || "", current: tenureCurrent(c) }));
 function requestView(r) { return { ...r }; }
 
@@ -1206,8 +1211,42 @@ app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
     }
   }
   rows.sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat) || String(a.dueDate).localeCompare(String(b.dueDate)));
-  res.json({ society, generatedAt: new Date().toISOString(), rows });
+  // The record whose name is on the statement, so the tax numbers and the name always come from the same society.
+  const rec = (db.societies || []).find(x => String(x.name || "").trim() === society) || currentSocietyRecord(db) || {};
+  const issued = new Date().toISOString();
+  const flatList = [...new Set(rows.map(r => r.flat))];
+  const total = rows.reduce((t, r) => t + r.balance, 0);
+  const stmtNo = "RWA-DS-" + require("crypto").createHash("sha256").update(req.user.id + issued).digest("hex").slice(0, 8).toUpperCase();
+  // Short keys keep the QR code small. The signature covers every value, so any change makes the code fail.
+  const verifyToken = A.signRecord({ n: stmtNo, s: society, t: total, i: issued, f: flatList.join(",") });
+  res.json({
+    society, generatedAt: issued, rows, verifyToken,
+    soc: { name: society, addressLine: rec.addressLine || "", locality: rec.locality || "", city: rec.city || "", state: rec.state || "", pincode: rec.pincode || "",
+      officePhone: rec.officePhone || "", officeEmail: rec.officeEmail || "", gstNo: rec.gstNo || "", panNo: rec.panNo || "", tanNo: rec.tanNo || "",
+      registrationNo: rec.registrationNo || "", rwaRegistrationNo: rec.rwaRegistrationNo || "", upiId: rec.upiId || "" },
+    statement: { no: stmtNo, issued, owner: req.user.name || "", total, flats: flatList },
+  });
 }));
+// Public check for a statement's QR code. Shows the statement only when its signature matches.
+const htmlEsc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+app.get("/api/report-verify", wrap(async (req, res) => {
+  const d = A.readRecord(String(req.query.t || ""));
+  const ok = !!d;
+  const money = (n) => "Rs. " + Number(n || 0).toLocaleString("en-IN");
+  const body = ok
+    ? `<h1 class="ok">Genuine statement</h1><p>This statement was issued by RWA Sewa and has not been changed.</p>
+       <table><tr><td>Society</td><td>${htmlEsc(d.s)}</td></tr><tr><td>Statement no.</td><td>${htmlEsc(d.n)}</td></tr>
+       <tr><td>Issued</td><td>${htmlEsc(new Date(d.i).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }))} IST</td></tr>
+       <tr><td>Total due on statement</td><td>${htmlEsc(money(d.t))}</td></tr>
+       <tr><td>Flats</td><td>${htmlEsc(d.f)}</td></tr></table>`
+    : `<h1 class="bad">Not genuine</h1><p>This code does not match any statement issued by RWA Sewa. The statement may have been altered or copied.</p>`;
+  res.set("Content-Type", "text/html; charset=utf-8");
+  res.send(`<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Statement check · RWA Sewa</title>
+<style>body{font-family:Arial,sans-serif;background:#f4f7f6;margin:0;padding:24px;color:#13201e}.box{max-width:560px;margin:auto;background:#fff;border-radius:14px;padding:24px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+h1{font-size:22px;margin:0 0 8px}.ok{color:#0f766e}.bad{color:#b42318}p{line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}td{padding:8px 4px;border-bottom:1px solid #e5ece9;vertical-align:top}td:first-child{color:#5b6b68;width:40%}</style></head>
+<body><div class="box">${body}</div></body></html>`);
+}));
+
 // The owner's front page: each unpaid due of the account's flats, with what is paid and what is left.
 app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => {
   const db = await loadDB();

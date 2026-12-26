@@ -223,6 +223,23 @@ function signData(data, ttlMs) {
   const sig = crypto.createHmac("sha256", secret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
+// Signed record with no expiry (a statement stays verifiable). Null when no signing secret is configured.
+function signRecord(data) {
+  const key = secret();
+  if (!key) return null;
+  const payload = b64(JSON.stringify(data));
+  const sig = crypto.createHmac("sha256", key).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+function readRecord(token) {
+  const key = secret();
+  if (!key || typeof token !== "string" || !token.includes(".")) return null;
+  const [payload, sig] = token.split(".");
+  const expected = crypto.createHmac("sha256", key).update(payload).digest("base64url");
+  const a = Buffer.from(sig || ""), b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try { return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); } catch { return null; }
+}
 function readData(token) {
   if (typeof token !== "string" || !token.includes(".")) return null;
   const [payload, sig] = token.split(".");
@@ -291,6 +308,6 @@ module.exports = {
   COOKIE, ROLES, UPCOMING_ROLES, LIVE_ROLE_IDS, PERMS,
   permissionsFor, effectivePerms, can, canAny, SECRETARY_GRANTABLE,
   hashPassword, verifyPassword,
-  authConfigured, signToken, readToken, signData, readData, parseCookies, sessionCookie, clearCookie,
+  authConfigured, signToken, readToken, signData, readData, signRecord, readRecord, parseCookies, sessionCookie, clearCookie,
   publicUser, throttleKey, isThrottled, recordFailure, clearFailures,
 };

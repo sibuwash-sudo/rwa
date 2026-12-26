@@ -995,3 +995,36 @@ test("owner home: a member with two flats sees the dues of both in the summary, 
   assert.equal(ownerSum.status, 200);
   assert.ok(!ownerSum.data.flats.some(f => f.dues.some(d => d.id === d1.id || d.id === d2.id)), "another owner does not see these dues");
 });
+
+test("statement: PAN and TAN are checked; the statement carries the society's tax numbers and a signed code; altered codes are not genuine", async () => {
+  const owner = await login(...USERS.owner);
+  const j = jar();
+  await googleSignIn(j, "super-admin");
+  const soc = (await j.go("GET", "/api/societies")).data[0];
+  const form = (extra) => ({ name: soc.name, area: soc.area || "Area", city: soc.city || "Delhi", towers: soc.towers || 0, flats: soc.flats || 0, chairpersons: [], ...extra });
+  const bad = await j.go("PATCH", `/api/societies/${soc.id}`, form({ panNo: "123" }));
+  assert.equal(bad.status, 400, "a bad PAN is refused");
+  assert.match(bad.data.error, /PAN/);
+  const badTan = await j.go("PATCH", `/api/societies/${soc.id}`, form({ tanNo: "DELA1234B" }));
+  assert.equal(badTan.status, 400, "a bad TAN is refused");
+  assert.match(badTan.data.error, /TAN/);
+  const ok = await j.go("PATCH", `/api/societies/${soc.id}`, form({ panNo: "AAAPL1234C", tanNo: "DELA12345B" }));
+  assert.equal(ok.status, 200, "valid PAN and TAN are saved: " + JSON.stringify(ok.data));
+
+  const rep = await owner.req("GET", "/api/my-dues-report");
+  assert.equal(rep.status, 200);
+  assert.equal(rep.data.soc.panNo, "AAAPL1234C");
+  assert.equal(rep.data.soc.tanNo, "DELA12345B");
+  assert.match(rep.data.statement.no, /^RWA-DS-[0-9A-F]{8}$/);
+  assert.ok(rep.data.verifyToken, "a signed code is issued when the signing key is configured");
+
+  const page = async (token) => (await fetch(base + `/api/report-verify?t=${encodeURIComponent(token)}`)).text();
+  const genuine = await fetch(base + `/api/report-verify?t=${encodeURIComponent(rep.data.verifyToken)}`);
+  assert.equal(genuine.status, 200);
+  assert.match(await genuine.text(), /Genuine statement/, "the code verifies");
+  const [payload, sig] = rep.data.verifyToken.split(".");
+  const altered = Buffer.from(JSON.stringify({ n: rep.data.statement.no, s: "Hind Appartment", t: 1, i: new Date().toISOString(), f: "A-1" })).toString("base64url");
+  assert.match(await page(altered + "." + sig), /Not genuine/, "a changed total is refused");
+  assert.match(await page(payload), /Not genuine/, "a code without a signature is refused");
+  assert.equal(rep.data.statement.total, rep.data.rows.reduce((t, r) => t + r.balance, 0), "the statement total is the sum of the balances");
+});

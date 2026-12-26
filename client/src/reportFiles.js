@@ -10,7 +10,9 @@ const inr = (n) => Number(n || 0).toLocaleString("en-IN");
 // Totals and the pendency period, from the rows that still have a balance.
 export function pendencySummary(rows) {
   const open = rows.filter(r => Number(r.balance) > 0);
-  const dates = open.map(r => r.dueDate).filter(Boolean).sort();
+  // Due date when the due has one, otherwise the month the due is for (e.g. "Jan 2025").
+  const monthIso = (m) => { const d = new Date("1 " + m + " UTC"); return isNaN(d) ? "" : d.toISOString().slice(0, 10); };
+  const dates = open.map(r => r.dueDate || monthIso(r.month || "")).filter(Boolean).sort();
   const from = dates[0] || "", to = dates[dates.length - 1] || "";
   const flats = new Set(open.map(r => r.flat)).size;
   return {
@@ -76,13 +78,13 @@ export function downloadXlsx(rep) {
 export function flatSummary(rows) {
   const byFlat = new Map();
   for (const r of rows) {
-    if (!byFlat.has(r.flat)) byFlat.set(r.flat, { flat: r.flat, block: r.block || "", main: !!r.main, open: [] });
+    if (!byFlat.has(r.flat)) byFlat.set(r.flat, { flat: r.flat, block: r.block || "", category: r.category || "", main: !!r.main, open: [] });
     if (Number(r.balance) > 0) byFlat.get(r.flat).open.push(r);
   }
   return [...byFlat.values()]
     .map(f => {
       const s = pendencySummary(f.open);
-      return { flat: f.flat, block: f.block, main: f.main, total: s.total, count: s.count, duration: s.count ? `${s.period} (${s.count} ${s.count === 1 ? "due" : "dues"})` : "No dues" };
+      return { flat: f.flat, block: f.block, category: f.category, main: f.main, total: s.total, count: s.count, duration: s.count ? `${s.period} (${s.count} ${s.count === 1 ? "due" : "dues"})` : "No dues" };
     })
     .sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
 }
@@ -100,54 +102,174 @@ async function logoDataUrl() {
   } catch { return null; }
 }
 
+// Amount in words for Indian rupees (e.g. 4800 -> "Rupees Four Thousand Eight Hundred Only").
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+function under1000(n) {
+  const h = Math.floor(n / 100), r = n % 100;
+  const parts = [];
+  if (h) parts.push(ONES[h] + " Hundred");
+  if (r) parts.push(r < 20 ? ONES[r] : TENS[Math.floor(r / 10)] + (r % 10 ? " " + ONES[r % 10] : ""));
+  return parts.join(" ");
+}
+export function amountInWords(n) {
+  let x = Math.round(Number(n) || 0);
+  if (x === 0) return "Rupees Zero Only";
+  const parts = [];
+  const crore = Math.floor(x / 10000000); x %= 10000000;
+  const lakh = Math.floor(x / 100000); x %= 100000;
+  const thousand = Math.floor(x / 1000); x %= 1000;
+  if (crore) parts.push(under1000(crore) + " Crore");
+  if (lakh) parts.push(under1000(lakh) + " Lakh");
+  if (thousand) parts.push(under1000(thousand) + " Thousand");
+  if (x) parts.push(under1000(x));
+  return "Rupees " + parts.join(" ") + " Only";
+}
+
+async function qrDataUrl(text) {
+  try {
+    const QRCode = (await import("qrcode")).default;
+    return await QRCode.toDataURL(text, { margin: 1, width: 300, errorCorrectionLevel: "M" });
+  } catch { return null; }
+}
+
+// Portrait statement in invoice style: letterhead, GSTIN/PAN/TAN and registration numbers, bill to,
+// summary by flat, detail of every due, totals in words, President's signature space, QR code, PENDING watermark.
 export async function buildPdf(rep) {
   const s = pendencySummary(rep.rows);
   const flats = flatSummary(rep.rows);
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-  const logo = await logoDataUrl();
-  if (logo) doc.addImage(logo, "PNG", 14, 10, 14, 14);
-  const x = logo ? 32 : 14;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(15, 118, 110);
-  doc.text("RWA Sewa — Complete dues report", x, 17);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(60, 60, 60);
-  doc.text(`${rep.society || ""}`, x, 23);
-  doc.text(`Generated ${dayMonthYear(rep.generatedAt?.slice(0, 10))}`, 14, 31);
-  doc.text(`Total due: Rs. ${inr(s.total)}${s.period ? `  ·  Pending period: ${s.period}` : ""}`, 14, 37);
+  const soc = rep.soc || {};
+  const st = rep.statement || { no: "", issued: rep.generatedAt, owner: "", flats: [] };
+  const hasDueDate = rep.rows.some(r => r.dueDate);
+  const hasReceipt = rep.rows.some(r => r.receiptNo);
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const W = 210, M = 14, RIGHT = W - M;
+  const TEAL = [15, 118, 110], INK = [20, 30, 30], MUTED = [90, 107, 104];
   const money = (n) => `Rs. ${inr(n)}`;
+  const dash = (v) => (v && String(v).trim()) || "—";
+  const issuedDate = dayMonthYear(String(st.issued || rep.generatedAt || "").slice(0, 10));
 
-  doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(15, 118, 110);
-  doc.text("Summary by flat", 14, 46);
-  autoTable(doc, {
-    startY: 49,
-    head: [["Flat No.", "Block", "Due Duration", "Total Due"]],
-    body: flats.map(f => [f.flat + (f.main ? " (main)" : ""), f.block || "-", f.duration, money(f.total)]),
-    styles: { fontSize: 9, cellPadding: 2.5, textColor: [20, 30, 30] },
-    headStyles: { fillColor: [15, 118, 110], textColor: 255 },
-    alternateRowStyles: { fillColor: [245, 248, 247] },
-    columnStyles: { 3: { halign: "right", fontStyle: "bold" } },
-    foot: [["Total", "", "", money(s.total)]],
-    footStyles: { fillColor: [232, 242, 240], textColor: [15, 118, 110], fontStyle: "bold" },
-    margin: { left: 14, right: 14 },
+  // Letterhead band
+  doc.setFillColor(...TEAL); doc.rect(0, 0, W, 34, "F");
+  doc.setFillColor(255, 255, 255); doc.roundedRect(M, 6, 22, 22, 3, 3, "F");
+  const logo = await logoDataUrl();
+  if (logo) doc.addImage(logo, "PNG", M + 2.5, 8.5, 17, 17);
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(15);
+  doc.text(soc.name || rep.society || "Society", 41, 13);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+  const addr = [soc.addressLine, soc.locality, [soc.city, soc.state, soc.pincode].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+  if (addr) doc.text(addr, 41, 18.5, { maxWidth: 110 });
+  const contact = [soc.officePhone && `Ph: ${soc.officePhone}`, soc.officeEmail].filter(Boolean).join("  ·  ");
+  if (contact) doc.text(contact, 41, 26);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+  doc.text("STATEMENT OF DUES", RIGHT, 13, { align: "right" });
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+  doc.text(`No. ${st.no || "—"}`, RIGHT, 19, { align: "right" });
+  doc.text(`Date: ${issuedDate}`, RIGHT, 24, { align: "right" });
+
+  // Tax and registration numbers
+  doc.setTextColor(...INK);
+  const reg = [
+    ["GSTIN", dash(soc.gstNo)], ["PAN", dash(soc.panNo)], ["TAN", dash(soc.tanNo)],
+    ["Society reg. no.", dash(soc.registrationNo)], ["RWA reg. no.", dash(soc.rwaRegistrationNo)], ["UPI ID", dash(soc.upiId)],
+  ];
+  doc.setFillColor(243, 248, 247); doc.roundedRect(M, 39, RIGHT - M, 18, 2, 2, "F");
+  reg.forEach(([k, v], i) => {
+    const col = i % 3, row = Math.floor(i / 3);
+    const x = M + 4 + col * 62, y = 45 + row * 8;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(k.toUpperCase(), x, y);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...INK); doc.text(v, x + 26, y);
   });
 
-  doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(15, 118, 110);
-  doc.text("All dues (paid and unpaid)", 14, doc.lastAutoTable.finalY + 10);
+  // Bill to and totals
+  doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text("BILLED TO", M, 66);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(dash(st.owner), M, 72);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+  doc.text(`Flats: ${st.flats && st.flats.length ? st.flats.join(", ") : "—"}`, M, 78);
+  doc.text(`Pending period: ${s.period || "No dues pending"}`, M, 83);
+
+  doc.setFillColor(232, 242, 240); doc.roundedRect(118, 60, RIGHT - 118, 26, 2, 2, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text("TOTAL DUE", 124, 66);
+  doc.setFontSize(17); doc.setTextColor(...INK); doc.text(money(s.total), RIGHT - 4, 82, { align: "right" });
+  doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  doc.text(`${s.count} ${s.count === 1 ? "due" : "dues"} · ${flats.length} ${flats.length === 1 ? "flat" : "flats"}`, RIGHT - 4, 73, { align: "right" });
+
+  const headStyle = { fillColor: TEAL, textColor: 255, fontStyle: "bold" };
+  const bodyStyle = { fontSize: 8.5, cellPadding: 2, textColor: INK };
   autoTable(doc, {
-    startY: doc.lastAutoTable.finalY + 13,
-    head: [COLS],
-    body: rep.rows.map(r => {
-      const v = rowValues(r);
-      v[6] = money(v[6]); v[7] = money(v[7]); v[8] = money(v[8]);
-      return v;
-    }),
-    styles: { fontSize: 8, cellPadding: 1.8, textColor: [20, 30, 30] },
-    headStyles: { fillColor: [15, 118, 110], textColor: 255 },
-    alternateRowStyles: { fillColor: [245, 248, 247] },
-    columnStyles: { 6: { halign: "right" }, 7: { halign: "right" }, 8: { halign: "right", fontStyle: "bold" } },
-    foot: [["", "", "", "", "", "Total", "", "", money(s.total), "", ""]],
-    footStyles: { fillColor: [232, 242, 240], textColor: [15, 118, 110], fontStyle: "bold" },
-    margin: { left: 14, right: 14 },
+    startY: 92,
+    head: [["Flat No.", "Block", "Category", "Due duration", "Total due"]],
+    body: flats.map(f => [f.flat + (f.main ? " (main)" : ""), f.block || "—", f.category || "—", f.duration, money(f.total)]),
+    styles: bodyStyle, headStyles: headStyle, alternateRowStyles: { fillColor: [247, 250, 249] },
+    columnStyles: { 4: { halign: "right", fontStyle: "bold" } },
+    margin: { left: M, right: M },
   });
+
+  const detailHead = ["Flat", "Month", ...(hasDueDate ? ["Due date"] : []), "Amount", "Paid", "Balance", "Status", ...(hasReceipt ? ["Receipt no."] : [])];
+  const detailBody = rep.rows.map(r => {
+    const cells = [r.flat, r.month || "—", ...(hasDueDate ? [dayMonthYear(r.dueDate) || "—"] : []), money(r.amount), money(r.paid), money(r.balance), r.status || "", ...(hasReceipt ? [r.receiptNo || "—"] : [])];
+    return cells;
+  });
+  const numCols = {};
+  const idxAmt = detailHead.indexOf("Amount"), idxPaid = detailHead.indexOf("Paid"), idxBal = detailHead.indexOf("Balance");
+  numCols[idxAmt] = { halign: "right" }; numCols[idxPaid] = { halign: "right" }; numCols[idxBal] = { halign: "right", fontStyle: "bold" };
+  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...TEAL);
+  doc.text("Dues detail", M, doc.lastAutoTable.finalY + 9);
+  autoTable(doc, {
+    startY: doc.lastAutoTable.finalY + 12,
+    head: [detailHead],
+    body: detailBody,
+    styles: { ...bodyStyle, fontSize: 8, cellPadding: 1.8 },
+    headStyles: headStyle, alternateRowStyles: { fillColor: [247, 250, 249] },
+    columnStyles: numCols,
+    foot: [["Total", ...Array(detailHead.length - 2).fill(""), money(s.total)]],
+    footStyles: { fillColor: [232, 242, 240], textColor: TEAL, fontStyle: "bold" },
+    margin: { left: M, right: M },
+  });
+
+  // Amount in words and the signature block
+  let y = doc.lastAutoTable.finalY + 8;
+  if (y > 282 - 60) { doc.addPage(); y = 20; }
+  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+  doc.text("Amount in words:", M, y);
+  doc.setFont("helvetica", "italic"); doc.setFontSize(9);
+  doc.text(amountInWords(s.total), M, y + 5, { maxWidth: RIGHT - M });
+
+  y += 16;
+  const qr = st.no && rep.verifyToken ? await qrDataUrl(`${window.location.origin}/api/report-verify?t=${rep.verifyToken}`) : null;
+  if (qr) {
+    doc.addImage(qr, "PNG", M, y, 32, 32);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+    doc.text("Scan to verify this statement.", M, y + 36);
+    doc.text(`Statement no. ${st.no}`, M, y + 40);
+  }
+  const sigX = 120;
+  doc.setDrawColor(...INK); doc.setLineWidth(0.3);
+  doc.line(sigX, y + 26, RIGHT, y + 26);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...INK);
+  doc.text("President, RWA", sigX, y + 31);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  doc.text(`${soc.name || rep.society || "Residents' Welfare Association"}`, sigX, y + 35, { maxWidth: RIGHT - sigX });
+  doc.text("Name: ______________________     Date: ____________", sigX, y + 41);
+  doc.text("Signature and official seal", sigX, y + 48);
+
+  // Footer, watermark and page numbers on every page
+  const pages = doc.getNumberOfPages();
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p);
+    if (s.total > 0) {
+      doc.saveGraphicsState();
+      doc.setGState(new doc.GState({ opacity: 0.09 }));
+      doc.setFont("helvetica", "bold"); doc.setFontSize(96); doc.setTextColor(200, 40, 40);
+      doc.text("PENDING", W / 2, 165, { align: "center", angle: 40 });
+      doc.restoreGraphicsState();
+    }
+    doc.setDrawColor(...TEAL); doc.setLineWidth(0.4); doc.line(M, 284, RIGHT, 284);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+    doc.text(`Computer-generated statement${st.no ? ` · ${st.no}` : ""}. Verify with the QR code.`, M, 288);
+    doc.text(`Page ${p} of ${pages}`, RIGHT, 288, { align: "right" });
+  }
   return doc;
 }
 
