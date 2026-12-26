@@ -14,6 +14,7 @@ export default function FlatSetup({ onError }) {
   const [typeName, setTypeName] = useState("");
   const [blockName, setBlockName] = useState("");
   const [floorText, setFloorText] = useState({});  // blockId -> "Ground, 1, 2"
+  const [floorRange, setFloorRange] = useState({}); // blockId -> { ground: true, top: "24" }
   const [query, setQuery] = useState("");
   const [blockCat, setBlockCat] = useState("");
   const [bulk, setBulk] = useState({ blockId: "", prefix: "", perFloor: "", typeId: "" });
@@ -110,6 +111,18 @@ export default function FlatSetup({ onError }) {
             <div className="actions">
               <input placeholder="Floors, e.g. Ground, 1, 2, 3" value={floorText[b.id] || ""} aria-label={`Floors for ${b.name}`}
                 onChange={e => setFloorText({ ...floorText, [b.id]: e.target.value })} />
+              <label className="meta"><input type="checkbox" checked={(floorRange[b.id] || { ground: true }).ground}
+                  onChange={e => setFloorRange({ ...floorRange, [b.id]: { ...(floorRange[b.id] || { ground: true }), ground: e.target.checked } })} /> Ground floor</label>
+              <input type="number" min="1" max="99" inputMode="numeric" placeholder="Top floor, e.g. 24" style={{ maxWidth: 170 }}
+                value={(floorRange[b.id] || {}).top || ""} aria-label={`Top floor for ${b.name}`}
+                onChange={e => setFloorRange({ ...floorRange, [b.id]: { ...(floorRange[b.id] || { ground: true }), top: e.target.value } })} />
+              <button type="button" className="btn small secondary"
+                disabled={!(Number.isInteger(Number((floorRange[b.id] || {}).top)) && Number((floorRange[b.id] || {}).top) >= 1)}
+                onClick={async () => {
+                  const r = floorRange[b.id] || { ground: true };
+                  const labels = [...(r.ground ? ["Ground"] : []), ...Array.from({ length: Number(r.top) }, (_, i) => String(i + 1))].join(", ");
+                  if (await run(() => api.addFloors(b.id, labels), x => `${x.added} floor(s) added${x.skipped ? `, ${x.skipped} already there` : ""}.`)) setFloorRange({ ...floorRange, [b.id]: { ...r, top: "" } });
+                }}>Add range</button>
               <button type="button" className="btn small" disabled={!(floorText[b.id] || "").trim()}
                 onClick={async () => { if (await run(() => api.addFloors(b.id, floorText[b.id]), r => `${r.added} floor(s) added${r.skipped ? `, ${r.skipped} already there` : ""}.`)) setFloorText({ ...floorText, [b.id]: "" }); }}>Add floors</button>
             </div>
