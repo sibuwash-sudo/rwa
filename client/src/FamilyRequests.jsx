@@ -26,7 +26,7 @@ export default function FamilyRequests({ onError }) {
   return (
     <div className="card">
       <h2>Family member requests</h2>
-      <p className="sub">Family members who want to join your flat wait here. Only you can approve them. Approved members see your flat's notices, complaints, visitors and services. They do not see dues.</p>
+      <p className="sub">Family members who want to join your flat wait here. Only you can approve them. Approved members see your flat's dues, notices, complaints, visitors and services.</p>
       {msg && <p className="sub" style={{ color: "var(--teal-dark)" }}>{msg}</p>}
       {data === null && <div className="empty">Loading…</div>}
       {data && data.requests.length === 0 && <div className="empty">No family member is waiting for your approval.</div>}
