@@ -9,6 +9,19 @@ const rupees = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 const dueDay = (iso) => iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }) : "";
 const SHOWN = 12;
 
+// Small file-type badge for the report buttons (XLS green, PDF red).
+function FileIcon({ kind }) {
+  const color = kind === "XLS" ? "#1d7a45" : "#c0392b";
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: "-3px", marginRight: 4 }}>
+      <path d="M6 2h8l6 6v14H6z" fill="#fff" stroke={color} strokeWidth="1.6" />
+      <path d="M14 2v6h6" fill="none" stroke={color} strokeWidth="1.6" />
+      <rect x="4" y="12" width="14" height="7" rx="1.5" fill={color} />
+      <text x="11" y="17.6" textAnchor="middle" fontSize="5.5" fontWeight="700" fill="#fff" fontFamily="Arial, sans-serif">{kind}</text>
+    </svg>
+  );
+}
+
 export default function OwnerDues({ onOpen, onError }) {
   const [sum, setSum] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -95,8 +108,8 @@ export default function OwnerDues({ onOpen, onError }) {
       {count > 0 && <p className="sub" style={{ marginTop: 10, marginBottom: 0 }}>Pay with a UPI app. After you pay, the RWA office confirms it and issues the receipt.</p>}
       <div className="actions" style={{ marginTop: 10 }}>
         {count > 0 && <button className="btn small" disabled={busy} onClick={payAll}>{busy ? "Opening…" : `Pay dues ${rupees(sum.total)}`}</button>}
-        <button className="btn small secondary" disabled={busy} onClick={() => download("xlsx")}>⬇ XLS</button>
-        <button className="btn small secondary" disabled={busy} onClick={() => download("pdf")}>⬇ PDF</button>
+        <button className="btn small secondary" disabled={busy} onClick={() => download("xlsx")} aria-label="Download Report as XLS"><FileIcon kind="XLS" /> Report XLS</button>
+        <button className="btn small secondary" disabled={busy} onClick={() => download("pdf")} aria-label="Download Report as PDF"><FileIcon kind="PDF" /> Report PDF</button>
         <button className="btn small secondary" onClick={onOpen}>Open dues &amp; receipts</button>
       </div>
     </div>
