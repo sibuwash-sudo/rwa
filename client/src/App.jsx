@@ -7,6 +7,7 @@ import Approvals from "./Approvals.jsx";
 import SocietyRequests from "./SocietyRequests.jsx";
 import FlatSetup from "./FlatSetup.jsx";
 import FamilyRequests from "./FamilyRequests.jsx";
+import ClaimFlatCard from "./ClaimFlatCard.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
 // Shown for features that are not part of Phase 1 yet.
@@ -333,6 +334,7 @@ export default function App({ me, onLogout }) {
             {tab === "Home" && (
               <div className="grid2">
                 {user.role === "owner" && <FamilyRequests onError={setError} />}
+                {user.role === "visitor" && <ClaimFlatCard onError={setError} />}
                 {COMPLAINTS_ENABLED && canAny("complaints.read.all", "complaints.read.own") && <div className="card">
                   <h2>Latest complaints</h2>
                   <p className="sub">Recently raised by residents.</p>

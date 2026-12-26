@@ -76,9 +76,9 @@ ROLES.secretary = {
 // Family member of a flat owner. Signs up choosing the flat; the owner's own account approves them.
 ROLES.family = {
   label: "Family member of a flat owner", status: "live",
-  who: "A family member of the flat owner, approved by the owner's account. Sees the flat's notices, complaints, visitors and services.",
-  can: ["Raise complaints for the flat and track them", "Pre-register visitors for the flat", "Book services and read notices", "Post suggestions", "See and recharge the flat's prepaid meter"],
-  cannot: ["See dues or receipts (the owner is responsible for maintenance dues)", "See other flats' complaints or visitors", "Change any society record"],
+  who: "A family member of the flat owner, approved by the owner's account. Sees the flat's dues, notices, complaints, visitors and services.",
+  can: ["See the flat's dues and print receipts for paid dues", "Raise complaints for the flat and track them", "Pre-register visitors for the flat", "Book services and read notices", "Post suggestions", "See and recharge the flat's prepaid meter"],
+  cannot: ["See other flats' complaints or visitors", "Change any society record"],
 };
 
 const UPCOMING_ROLES = [
@@ -136,6 +136,7 @@ const PERMS = {
 // Permissions a super admin may give to the Secretary role (roles.manage is never given away).
 // Family members get the same access as a tenant (their flat only, never dues).
 for (const p of Object.keys(PERMS)) if (PERMS[p].includes("tenant") && !PERMS[p].includes("family")) PERMS[p].push("family");
+PERMS["dues.read.own"].push("family"); // family members see the flat's dues (as the RWA office asked)
 const SECRETARY_NEVER = ["roles.manage", "dashboard.overview", "societies.manage", "society.approve"]; // super admin only
 const SECRETARY_GRANTABLE = Object.keys(PERMS).filter(p => !SECRETARY_NEVER.includes(p));
 

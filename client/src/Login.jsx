@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import FlatClaimFields, { claimReady } from "./FlatClaimFields.jsx";
 import { SiteHeader, NavRow } from "./SiteNav.jsx";
 
 // Demo accounts for the sample society (fictional data). Rotate or remove before a real pilot.
@@ -100,36 +101,9 @@ export default function Login() {
                 <label>Mobile number
                   <input autoComplete="tel" inputMode="tel" required placeholder="10-digit mobile" value={gForm.phone} onChange={e => setGForm({ ...gForm, phone: e.target.value })} />
                 </label>
-                <fieldset className="choice-set">
-                  <legend>Which best describes you?</legend>
-                  {[["owner", "I own this flat"], ["family", "I am a family member of the flat owner"], ["none", "Neither. I only want to read notices for now"]].map(([v, l]) => (
-                    <label className="choice" key={v}>
-                      <input type="radio" name="kind" value={v} checked={gForm.kind === v} onChange={() => setGForm({ ...gForm, kind: v, occupancy: v === "owner" ? gForm.occupancy : "" })} />
-                      <span>{l}</span>
-                    </label>
-                  ))}
-                </fieldset>
-                {(gForm.kind === "owner" || gForm.kind === "family") && (
-                  <label>Flat number
-                    <input list="flat-options" required autoComplete="off" placeholder="Pick from the list, e.g. A-103" value={gForm.flat} onChange={e => setGForm({ ...gForm, flat: e.target.value })} />
-                    <datalist id="flat-options">{flatList.map(f => <option key={f} value={f} />)}</datalist>
-                    {flatList.length === 0 && <span className="sub">The flat list could not be loaded. Try again in a moment.</span>}
-                  </label>
-                )}
-                {gForm.kind === "owner" && (
-                  <fieldset className="choice-set">
-                    <legend>Is the flat…</legend>
-                    {[["self", "Lived in by me"], ["rented", "Rented out"], ["vacant", "Kept empty"]].map(([v, l]) => (
-                      <label className="choice" key={v}>
-                        <input type="radio" name="occupancy" value={v} checked={gForm.occupancy === v} onChange={() => setGForm({ ...gForm, occupancy: v })} />
-                        <span>{l}</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                )}
-                {gForm.kind === "family" && <p className="sub">Your request goes to the owner's account, which approves it. The committee does not approve family members.</p>}
+                <FlatClaimFields value={gForm} onChange={p => setGForm(f => ({ ...f, ...p }))} flats={flatList} />
                 {error && <div className="error" role="alert">⚠️ {error}</div>}
-                <button className="btn big" type="submit" disabled={busy || !gInfo || !gForm.kind || ((gForm.kind === "owner" || gForm.kind === "family") && !gForm.flat.trim()) || (gForm.kind === "owner" && !gForm.occupancy)}>{busy ? "Sending…" : "Send request"}</button>
+                <button className="btn big" type="submit" disabled={busy || !gInfo || !claimReady(gForm, flatList)}>{busy ? "Sending…" : "Send request"}</button>
               </form>
             </>
           ) : (

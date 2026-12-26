@@ -260,12 +260,33 @@ const OCCUPANCY = {
 };
 const ownerAccountFor = (db, flat) => (db.users || []).find(u => u.role === "owner" && u.active !== false && flatKey(u.flat) === flat);
 const registryFlat = (db, flat) => (db.flats || []).find(f => flatKey(f.flat) === flat);
-// The sign-up form shows flat numbers only, so the claimant can pick one. No owner names or contact details.
+// Flat numbers for the claim form. Only the number and whether it already has an owner account. No names.
+const flatChoices = (db) => (db.flats || []).filter(f => f.flat)
+  .map(f => ({ flat: f.flat, hasOwner: !!ownerAccountFor(db, flatKey(f.flat)) }))
+  .sort((a, b) => String(a.flat).localeCompare(String(b.flat), undefined, { numeric: true }));
+// Checks one claim. Returns { claim } or { status, error }.
+// Owner claim: the flat must have no owner account yet. Family claim: if the flat has an owner account it waits for
+// that owner; if not, the family member becomes the owner claim for committee approval (occupancy answer required).
+const claimFor = (db, kind, flatRaw, occupancy) => {
+  const flat = flatKey(flatRaw);
+  if (!flat) return { status: 400, error: "Choose your flat number from the list." };
+  if (!registryFlat(db, flat)) return { status: 400, error: `Flat ${flat} is not in the society's flat list. Check the number.` };
+  const hasOwner = !!ownerAccountFor(db, flat);
+  if (kind === "family" && hasOwner) return { claim: { kind: "family", flat } };
+  if (!OCCUPANCY[occupancy]) return { status: 400, error: "Tell us whether the flat is lived in by you, rented out, or kept empty." };
+  if (hasOwner) return { status: 409, error: `Flat ${flat} already has an owner account. Only one owner can be attached to a flat.` };
+  return { claim: { kind: "owner", flat, occupancy, ...(kind === "family" ? { fromFamily: true } : {}) } };
+};
+// The sign-up form shows flat numbers only, so the claimant can pick one.
 app.get("/api/auth/google/flats", wrap(async (req, res) => {
   const d = A.readData(cookieJar(req)[G.SIGNUP_COOKIE]);
   if (!d || d.t !== "signup") return res.status(401).json({ error: "Start with Continue with Google." });
-  const db = await loadDB();
-  res.json({ flats: (db.flats || []).map(f => f.flat).filter(Boolean).sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })) });
+  res.json({ flats: flatChoices(await loadDB()) });
+}));
+// Same list for a signed-in member who is still waiting and needs to name their flat.
+app.get("/api/claim/flats", wrap(async (req, res) => {
+  if (req.user.role !== "visitor") return res.status(403).json({ error: "Only a member waiting for approval can choose a flat here." });
+  res.json({ flats: flatChoices(await loadDB()) });
 }));
 
 // Creates a registered member (role "visitor", not verified) and signs them in straight away.
@@ -289,16 +310,9 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   }
   let claim = null;
   if (kind !== "none") {
-    if (!flat) return res.status(400).json({ error: "Choose your flat number from the list." });
-    if (!registryFlat(db, flat)) return res.status(400).json({ error: `Flat ${flat} is not in the society's flat list. Check the number.` });
-    if (kind === "owner") {
-      if (!OCCUPANCY[occupancy]) return res.status(400).json({ error: "Tell us whether you live in the flat, it is rented out, or it is kept empty." });
-      if (ownerAccountFor(db, flat)) return res.status(409).json({ error: `Flat ${flat} already has an owner account. Only one owner can be attached to a flat. If you are a family member, choose “Family member”.` });
-      claim = { kind, flat, occupancy };
-    } else {
-      if (!ownerAccountFor(db, flat)) return res.status(409).json({ error: `Flat ${flat} has no owner account yet. The owner must sign up first.` });
-      claim = { kind, flat };
-    }
+    const r = claimFor(db, kind, flat, occupancy);
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    claim = r.claim;
   }
   const item = {
     id: uid("u"), name, username: d.email, email: d.email, googleSub: d.sub,
@@ -309,6 +323,20 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   db.users.push(item); await saveDB(db);
   res.setHeader("Set-Cookie", [clear, A.sessionCookie(A.signToken(item.id, 0))]);
   res.status(201).json({ user: A.publicUser(item), permissions: A.permissionsFor(item.role, db.secretaryPerms) });
+}));
+
+// A waiting member names their flat. The flat is not attached here: it is attached only when the society approves.
+app.post("/api/claim", wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.users || []).find(u => u.id === req.user.id);
+  if (!item || !isPending(item)) return res.status(403).json({ error: "Only a registered member who is waiting for approval can send a flat request." });
+  const kind = ["owner", "family"].includes(req.body?.kind) ? req.body.kind : "";
+  if (!kind) return res.status(400).json({ error: "Choose whether you own the flat or are a family member of the owner." });
+  const r = claimFor(db, kind, req.body?.flat, String(req.body?.occupancy || ""));
+  if (r.error) return res.status(r.status).json({ error: r.error });
+  Object.assign(item, { claim: r.claim, flat: "-", requestedAt: new Date().toISOString() });
+  await saveDB(db);
+  res.json({ ok: true, claim: r.claim });
 }));
 
 // ---------- top official dashboard (super admin only) ----------
@@ -509,7 +537,7 @@ app.get("/api/approvals", need("users.manage"), wrap(async (req, res) => {
     .sort((a, b) => String(a.requestedAt || "").localeCompare(String(b.requestedAt || "")))
     .map(u => ({
       id: u.id, name: u.name, email: u.email || "", phone: maskPhone(u.phone), flat: u.flat && u.flat !== "-" ? u.flat : "", requestedAt: u.requestedAt || null,
-      claim: u.claim ? { kind: u.claim.kind, flat: u.claim.flat, occupancy: u.claim.occupancy ? OCCUPANCY[u.claim.occupancy]?.label || "" : "" } : null,
+      claim: u.claim ? { kind: u.claim.kind, flat: u.claim.flat, fromFamily: !!u.claim.fromFamily, occupancy: u.claim.occupancy ? OCCUPANCY[u.claim.occupancy]?.label || "" : "" } : null,
     }));
   res.json({ pending, count: all.length });
 }));
@@ -547,14 +575,16 @@ app.post("/api/approvals/:id/approve", need("users.manage"), wrap(async (req, re
   if (role === "super_admin" && req.user.role !== "super_admin") return res.status(403).json({ error: "Only a super admin can make a super admin." });
   if (role === "family") return res.status(400).json({ error: "Family members are approved by the flat's owner account." });
   // A claim fixes the flat. The committee cannot attach an owner claim to a different flat.
-  const flat = item.claim?.kind === "owner" ? item.claim.flat : flatKey(req.body?.flat);
+  // A flat claim fixes the flat only for an owner or tenant. Other roles never get a flat from a claim.
+  const flat = item.claim?.kind === "owner" && ["owner", "tenant"].includes(role) ? item.claim.flat : (["owner", "tenant"].includes(role) ? flatKey(req.body?.flat) : "");
   if (["owner", "tenant"].includes(role) && !flat) return res.status(400).json({ error: "Owners and tenants need a flat." });
+  if (["owner", "tenant"].includes(role) && !registryFlat(db, flat)) return res.status(409).json({ error: `Flat ${flat} is not in the flat list.` });
   if (role === "owner") {
     if (!registryFlat(db, flat)) return res.status(409).json({ error: `Flat ${flat} is not in the flat list.` });
     const existing = ownerAccountFor(db, flat);
     if (existing && existing.id !== item.id) return res.status(409).json({ error: `Flat ${flat} already has an owner account (${existing.name}). Only one owner can be attached to a flat.` });
   }
-  Object.assign(item, { role, flat: flat || item.flat || "-", verified: true, active: true, approvedBy: req.user.username, approvedAt: new Date().toISOString() });
+  Object.assign(item, { role, flat: flat || "-", verified: true, active: true, approvedBy: req.user.username, approvedAt: new Date().toISOString() });
   if (role === "owner" && item.claim?.kind === "owner") {
     const f = registryFlat(db, flat);
     const occ = OCCUPANCY[item.claim.occupancy];

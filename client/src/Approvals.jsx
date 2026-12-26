@@ -18,7 +18,7 @@ function PendingCard({ person, isSuper, onDone, onError }) {
   const claim = person.claim;
   const ownerClaim = claim?.kind === "owner";
   const [role, setRole] = useState(ownerClaim ? "owner" : "");
-  const [flat, setFlat] = useState(claim?.flat || person.flat || "");
+  const [flat, setFlat] = useState(claim?.flat || "");
   const [busy, setBusy] = useState(false);
   const needsFlat = role === "owner" || role === "tenant";
   const options = isSuper ? [...ROLE_OPTIONS, { id: "super_admin", label: "Super admin (top official)" }] : ROLE_OPTIONS;
@@ -41,8 +41,10 @@ function PendingCard({ person, isSuper, onDone, onError }) {
         <h3>{person.name} <span className="pill med">Waiting</span></h3>
         <span className="meta">Requested {fmt(person.requestedAt)}</span>
       </div>
-      <div className="meta">{[person.email, person.phone && `Mobile ${person.phone}`, person.flat && `Flat ${person.flat} (as entered)`].filter(Boolean).join(" · ") || "No details given"}</div>
-      {ownerClaim && <div className="meta"><b>Says they own flat {claim.flat}</b> · {claim.occupancy}. Check the flat is theirs, then approve. A flat can have only one owner account.</div>}
+      <div className="meta">{[person.email, person.phone && `Mobile ${person.phone}`, person.flat && !claim && `Flat typed at sign-up: ${person.flat} (not attached)`].filter(Boolean).join(" · ") || "No details given"}</div>
+      {ownerClaim && !claim.fromFamily && <div className="meta"><b>Says they own flat {claim.flat}</b> · {claim.occupancy}. Check the flat is theirs, then approve. A flat can have only one owner account.</div>}
+      {ownerClaim && claim.fromFamily && <div className="meta"><b>Family member of flat {claim.flat}</b>, which has no owner account yet · {claim.occupancy}. Approving makes them the flat's owner.</div>}
+      {claim && claim.kind === "family" && <div className="meta">Family member claim for flat {claim.flat}. The owner's account decides this one.</div>}
       <div className="actions" style={{ marginTop: 10 }}>
         <select value={role} onChange={e => setRole(e.target.value)} aria-label="Role to give">
           <option value="">Choose a role…</option>
