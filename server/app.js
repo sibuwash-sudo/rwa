@@ -1172,7 +1172,7 @@ app.post("/api/flats/bulk", need("flats.manage"), wrap(async (req, res) => {
 }));
 
 // ---------- RWA dues (record / payment / receipt / reminders) ----------
-// Owners see their own flat's dues and receipts. Tenants and other roles do not see dues.
+// Owners and approved family members see their flat's dues and receipts. Tenants and other roles do not see dues.
 app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
   if (req.user.role === "rwa_admin") await runMonthlyDues(); // the committee's view also creates any missing monthly dues
   const all = (await loadDB()).dues || [];

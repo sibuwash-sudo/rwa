@@ -142,7 +142,7 @@ const PERMS = {
   "societies.manage":    ["super_admin"], // list and add societies and their chairpersons; super admin only
 };
 // Permissions a super admin may give to the Secretary role (roles.manage is never given away).
-// Family members get the same access as a tenant (their flat only, never dues).
+// Family members get the same access as a tenant (their flat only). Dues are added below.
 for (const p of Object.keys(PERMS)) if (PERMS[p].includes("tenant") && !PERMS[p].includes("family")) PERMS[p].push("family");
 PERMS["dues.read.own"].push("family"); // family members see the flat's dues (as the RWA office asked)
 // Managers get everything an owner gets (the family-approval route checks for the owner role itself).
