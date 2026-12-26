@@ -1,0 +1,22 @@
+{
+  "id": "./mobile/",
+  "name": "RWA Sewa — Your society, connected",
+  "short_name": "RWA Sewa",
+  "description": "A little closer to home: dues, notices, complaints, visitors and trusted services for your society.",
+  "lang": "en-IN",
+  "start_url": "./mobile/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f8f6",
+  "theme_color": "#0f766e",
+  "categories": ["lifestyle", "productivity"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Raise a complaint", "short_name": "Complaint", "url": "./mobile/?view=complaints&action=complaint", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Invite a visitor", "short_name": "Visitors", "url": "./mobile/?view=visitors&action=visitor", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}

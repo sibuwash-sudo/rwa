@@ -98,7 +98,7 @@ const ownFlat = (u, item, key = "flat") => !!u && item[key] === u.flat;
 
 // Public API routes. Everything else under /api needs a signed-in user.
 // stats is public on purpose: aggregate counts only, used by the landing page.
-const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", "/auth/roles", "/auth/me",
+const PUBLIC_API = new Set(["/health", "/stats", "/auth/login", "/auth/logout", "/auth/roles", "/auth/me", "/auth/session",
   "/auth/google/start", "/auth/google/callback", "/auth/google/pending", "/auth/google/complete"]);
 app.use("/api", (req, res, next) => (PUBLIC_API.has(req.path) ? next() : requireUser(req, res, next)));
 
@@ -153,6 +153,14 @@ app.get("/api/auth/me", wrap(async (req, res) => {
   const user = await currentUser(req);
   if (!user) return res.status(401).json({ error: "Please sign in." });
   res.json({ user: { ...A.publicUser(user), realRole: user.realRole, viewingAs: user.viewingAs === true }, permissions: user.perms });
+}));
+
+// The resident app is usable anonymously; return a successful empty session rather than a 401
+// so the public demo does not generate a failed request. The cookie remains the only authority.
+app.get("/api/auth/session", wrap(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const user = await currentUser(req);
+  res.json(user ? { user: { ...A.publicUser(user), realRole: user.realRole, viewingAs: user.viewingAs === true }, permissions: user.perms } : { user: null, permissions: [] });
 }));
 
 app.post("/api/auth/login", wrap(async (req, res) => {
@@ -1210,6 +1218,8 @@ if (fs.existsSync(clientDist)) {
     const shell = path.join(clientDist, name, "index.html");
     return fs.existsSync(shell) ? res.sendFile(shell) : next();
   };
+  app.get(["/mobile", "/mobile/*"], shellRoute("mobile"));
+  app.get(["/welcome", "/welcome/*"], shellRoute("welcome"));
   app.get(["/app", "/app/*"], shellRoute("app"));
   app.get(["/login", "/login/*"], shellRoute("login"));
   app.get(["/signup", "/signup/*"], shellRoute("signup"));

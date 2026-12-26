@@ -9,6 +9,22 @@
       "destination": "/api"
     },
     {
+      "source": "/mobile",
+      "destination": "/mobile/index.html"
+    },
+    {
+      "source": "/mobile/:path*",
+      "destination": "/mobile/index.html"
+    },
+    {
+      "source": "/welcome",
+      "destination": "/welcome/index.html"
+    },
+    {
+      "source": "/welcome/:path*",
+      "destination": "/welcome/index.html"
+    },
+    {
       "source": "/app",
       "destination": "/app/index.html"
     },

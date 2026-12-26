@@ -24,9 +24,15 @@ out = out.replace("</head>", `${headExtra}\n  </head>`);
 writeFileSync(file, out);
 console.log(`prerender: wrote ${file} (${out.length} bytes, FAQ ${FAQS.length} items)`);
 
+// Keep the original public website available separately from the resident app.
+mkdirSync("dist/welcome", { recursive: true });
+writeFileSync("dist/welcome/index.html", out);
+console.log("prerender: wrote dist/welcome/index.html (original public website)");
+
 // Client-only pages get their own HTML shells, so crawlers never receive landing markup or
 // the landing title there, and each is marked noindex in the HTML itself.
 const SHELLS = [
+  { dir: "mobile", title: "RWA Sewa — Your society, connected" },
   { dir: "app", title: "RWA Sewa Dashboard — Live demo" },
   { dir: "login", title: "Sign in — RWA Sewa" },
   { dir: "signup", title: "Sign up — RWA Sewa" },

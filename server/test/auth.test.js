@@ -89,6 +89,9 @@ test("public routes answer without a session; everything else requires sign-in",
   assert.equal((await c.req("GET", "/api/health")).status, 200);
   assert.equal((await c.req("GET", "/api/stats")).status, 200);
   assert.equal((await c.req("GET", "/api/auth/roles")).status, 200);
+  const session = await c.req("GET", "/api/auth/session");
+  assert.equal(session.status, 200);
+  assert.deepEqual(session.data, { user: null, permissions: [] });
   assert.equal((await c.req("GET", "/api/auth/me")).status, 401);
   for (const url of ["/api/complaints", "/api/dues", "/api/flats", "/api/visitors", "/api/meters", "/api/users", "/api/duty"]) {
     assert.equal((await c.req("GET", url)).status, 401, `${url} must be 401 without a session`);
@@ -106,6 +109,10 @@ test("login: wrong password is generic 401; right password sets an HttpOnly Same
   assert.equal(ok.data.user.role, "owner");
   assert.equal(ok.data.user.passwordHash, undefined, "password hash must never be returned");
   assert.ok(!JSON.stringify(ok.data).includes("scrypt$"));
+  const session = await c.req("GET", "/api/auth/session");
+  assert.equal(session.status, 200);
+  assert.equal(session.data.user.id, ok.data.user.id);
+  assert.ok(session.data.permissions.includes("dues.read.own"));
 });
 
 test("login is rate-limited after repeated failures", async () => {

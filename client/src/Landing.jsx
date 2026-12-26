@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { FAQS } from "./siteContent.js";
+import { sitePath } from "./paths.js";
 
 const FEATURES = [
   { icon: "🧾", title: "Dues ledger & numbered receipts", text: "Record each flat's monthly dues, mark them paid and issue a receipt (RS-2026-…) you can print or save as PDF.", badge: "live" },
@@ -101,7 +102,7 @@ export default function Landing() {
             </div>
             <aside className="hero-panel" aria-label="Live numbers from the demo society">
               <figure className="hero-media">
-                <img src="/images/society-life.gif" width="560" height="392" alt="Committee members, a flat owner, a security guard and residents of an Indian housing society, shown in turn (illustrative photos)" />
+                <img src={sitePath("images/society-life.gif")} width="560" height="392" alt="Committee members, a flat owner, a security guard and residents of an Indian housing society, shown in turn (illustrative photos)" />
               </figure>
               <div className="hp-head">Live from the demo society</div>
               <div className="hp-sub">{stats?.society?.name || "Green Valley Heights"}, {stats?.society?.area || "Dwarka, Delhi"}</div>
@@ -150,15 +151,15 @@ export default function Landing() {
             <h2 id="people-h">Less chasing, more time for neighbours</h2>
             <div className="people-grid">
               <figure className="person">
-                <img src="/images/flat-owner.jpg" width="1248" height="832" loading="lazy" alt="A flat owner paying society maintenance dues on her phone at home (illustrative photo)" />
+                <img src={sitePath("images/flat-owner.jpg")} width="1248" height="832" loading="lazy" alt="A flat owner paying society maintenance dues on her phone at home (illustrative photo)" />
                 <figcaption><b>Flat owners</b> pay dues and get a receipt from their phone, without a trip to the office.</figcaption>
               </figure>
               <figure className="person">
-                <img src="/images/security-guard.jpg" width="1248" height="832" loading="lazy" alt="A security guard greeting a resident at the gate of a Delhi housing society (illustrative photo)" />
+                <img src={sitePath("images/security-guard.jpg")} width="1248" height="832" loading="lazy" alt="A security guard greeting a resident at the gate of a Delhi housing society (illustrative photo)" />
                 <figcaption><b>Guards</b> see who is expected at the gate and record their duty check-in.</figcaption>
               </figure>
               <figure className="person">
-                <img src="/images/residents-meeting.jpg" width="1248" height="832" loading="lazy" alt="Residents attending a general body meeting in a society clubhouse (illustrative photo)" />
+                <img src={sitePath("images/residents-meeting.jpg")} width="1248" height="832" loading="lazy" alt="Residents attending a general body meeting in a society clubhouse (illustrative photo)" />
                 <figcaption><b>Residents</b> get notices, raise complaints and vote on decisions at the meeting, with the record kept.</figcaption>
               </figure>
             </div>

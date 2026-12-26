@@ -36,6 +36,7 @@ export const api = {
   auth: {
     roles: () => req("/api/auth/roles"),
     me: () => req("/api/auth/me"),
+    session: () => import.meta.env.VITE_STATIC_DEMO === "true" ? Promise.resolve({ user: null }) : req("/api/auth/session"),
     login: (b) => req("/api/auth/login", { method: "POST", body: JSON.stringify(b) }),
     logout: () => req("/api/auth/logout", { method: "POST", body: "{}" }),
     changePassword: (b) => req("/api/auth/password", { method: "POST", body: JSON.stringify(b) }),

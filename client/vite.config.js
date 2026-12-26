@@ -2,13 +2,15 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
+  base: process.env.VITE_SITE_BASE || "/",
   plugins: [react()],
   server: {
     host: "0.0.0.0",
+    allowedHosts: true,
     port: 5173,
     proxy: {
       "/api": { target: "http://localhost:4000", changeOrigin: true },
     },
   },
-  preview: { host: "0.0.0.0", port: 5173 },
+  preview: { host: "0.0.0.0", allowedHosts: true, port: 5173 },
 });
