@@ -671,7 +671,7 @@ export default function App({ me, onLogout }) {
         {tab === "Users & Roles" && admin && <UsersRoles users={users} onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Add user" && admin && <AddUser onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Flats setup" && can("flats.manage") && <FlatSetup onError={setError} />}
-        {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} />}
+        {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} view={target.anchor === "add-society" ? "add" : "list"} />}
         {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
 
         <footer className="app-footer">
