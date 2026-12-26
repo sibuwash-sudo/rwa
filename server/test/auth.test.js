@@ -925,3 +925,20 @@ test("add property dates: shown from the registry; a change is only a request un
   assert.equal((await jp.go("POST", `/api/property/requests/${pr.data.id}/remind`, {})).status, 200);
   assert.equal((await jp.go("POST", `/api/property/requests/${pr.data.id}/remind`, {})).status, 429);
 });
+
+test("payment: the committee sets the society UPI ID; owners get the payee details; others do not", async () => {
+  const committee = await login(...USERS.committee);
+  const owner = await login(...USERS.owner);
+  const tenant = await login(...USERS.tenant);
+  assert.equal((await committee.req("PUT", "/api/maintenance-rates", { rates: { MIG: 1500 }, upiId: "not an upi" })).status, 400, "invalid UPI ID is refused");
+  assert.equal((await committee.req("PUT", "/api/maintenance-rates", { rates: { MIG: 1500 }, upiId: "sector9.park@sbi" })).status, 200);
+  assert.equal((await committee.req("GET", "/api/maintenance-rates")).data.upiId, "sector9.park@sbi");
+  assert.equal((await committee.req("PUT", "/api/maintenance-rates", { rates: { MIG: 1500 } })).status, 200);
+  const info = await owner.req("GET", "/api/payment-info");
+  assert.equal(info.status, 200);
+  assert.equal(info.data.upiId, "sector9.park@sbi", "a rates save without a UPI ID keeps the existing one");
+  assert.ok(info.data.payee, "payee name is given");
+  assert.equal((await tenant.req("GET", "/api/payment-info")).status, 403, "tenants get no payment details");
+  assert.equal((await committee.req("PUT", "/api/maintenance-rates", { rates: { MIG: 1500 }, upiId: "" })).status, 200);
+  assert.equal((await owner.req("GET", "/api/payment-info")).data.upiId, "", "an empty UPI ID removes it");
+});
