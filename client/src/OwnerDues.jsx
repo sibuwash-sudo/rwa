@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { startPayment } from "./upi.js";
-import { accountReportCsv, downloadText } from "./duesTools.js";
+import { downloadXlsx, downloadPdf, pendencySummary } from "./reportFiles.js";
 
 // Owner's home: the unpaid dues of every flat on the account. A compact breakup table sits under the total,
 // then the Pay option. Society, flat and social category are shown only when the account has more than one flat.
@@ -31,12 +31,13 @@ export default function OwnerDues({ onOpen, onError }) {
     } catch (e) { onError(e.message); } finally { setBusy(false); }
   };
   const flatCount = sum.flats.length;
-  const download = async () => {
+  const period = pendencySummary(rows).period;
+  // Full report (all dues, paid and unpaid) for the XLS and PDF downloads.
+  const download = async (kind) => {
     setBusy(true);
     try {
       const rep = await api.myDuesReport();
-      const stamp = new Date().toISOString().slice(0, 10);
-      downloadText(accountReportCsv(rep.rows), `rwa-dues-report-${stamp}.csv`);
+      if (kind === "xlsx") downloadXlsx(rep); else downloadPdf(rep);
     } catch (e) { onError(e.message); } finally { setBusy(false); }
   };
 
@@ -46,6 +47,8 @@ export default function OwnerDues({ onOpen, onError }) {
       <p className="sub">{count === 0
         ? (flatCount > 1 ? `No dues pending for your ${flatCount} flats.` : "No dues pending for your flat.")
         : `${rupees(sum.total)} pending on ${count} ${count === 1 ? "due" : "dues"}${flatCount > 1 ? ` across ${flatCount} flats` : ""}.`}</p>
+
+      {count > 0 && <p className="sub" style={{ marginTop: -8, marginBottom: 10 }}><b>Pending period:</b> {period}</p>}
 
       {count > 0 && (
         <div className="table-wrap dues-breakup">
@@ -92,7 +95,8 @@ export default function OwnerDues({ onOpen, onError }) {
       {count > 0 && <p className="sub" style={{ marginTop: 10, marginBottom: 0 }}>Pay with a UPI app. After you pay, the RWA office confirms it and issues the receipt.</p>}
       <div className="actions" style={{ marginTop: 10 }}>
         {count > 0 && <button className="btn small" disabled={busy} onClick={payAll}>{busy ? "Opening…" : `Pay dues ${rupees(sum.total)}`}</button>}
-        <button className="btn small secondary" disabled={busy} onClick={download}>⬇ Download full report</button>
+        <button className="btn small secondary" disabled={busy} onClick={() => download("xlsx")}>⬇ XLS</button>
+        <button className="btn small secondary" disabled={busy} onClick={() => download("pdf")}>⬇ PDF</button>
         <button className="btn small secondary" onClick={onOpen}>Open dues &amp; receipts</button>
       </div>
     </div>
