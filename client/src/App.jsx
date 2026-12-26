@@ -68,7 +68,7 @@ function ViewAsPicker({ viewingAs, currentRole, currentFlat }) {
 import { api } from "./api.js";
 import { reminderText, openReceipt, downloadCsv, copyText } from "./duesTools.js";
 import { VerifyBadge } from "./VerifyBadge.jsx";
-import { COMPLAINTS_ENABLED } from "./features.js";
+import { COMPLAINTS_ENABLED, NOTICES_ENABLED } from "./features.js";
 
 const TABS = ["Overview", "Home", "Approvals", "Request changes", "Office-bearers", "Pending requests", "Complaints", "Notices", "Services", "Gate / Visitors", "Flats & Dues", "Users & Roles", "Add user", "Flats setup", "Societies"];
 // Which tabs a role sees. Mirrors the server permissions in server/auth.js.
@@ -142,7 +142,7 @@ export default function App({ me, onLogout }) {
   const canAny = (...ps) => ps.some(p => perms.has(p));
   const admin = user.role === "rwa_admin" || user.role === "super_admin";
   const isProvider = user.role === "service_provider";
-  const tabs = TABS.filter(t => (COMPLAINTS_ENABLED || t !== "Complaints") && TAB_ACCESS[t]({ can, canAny }));
+  const tabs = TABS.filter(t => (COMPLAINTS_ENABLED || t !== "Complaints") && (NOTICES_ENABLED || t !== "Notices") && TAB_ACCESS[t]({ can, canAny }));
   const [tab, setTab] = useState("Home");
   // Side panel jumps: remember the tab and the section to scroll to (highlight + scroll).
   const [target, setTarget] = useState({ tab: null, anchor: null, n: 0 });
@@ -198,7 +198,7 @@ export default function App({ me, onLogout }) {
       const [st, c, n, s, b, v, f, d, sg, du, mt, us] = await Promise.all([
         api.stats(),
         gate(COMPLAINTS_ENABLED && canAny("complaints.read.all", "complaints.read.own"), api.complaints, []),
-        gate(can("notices.read"), api.notices, []),
+        gate(NOTICES_ENABLED && can("notices.read"), api.notices, []),
         gate(can("services.read"), api.services, []),
         gate(canAny("bookings.read.all", "bookings.read.own", "bookings.read.provider"), api.bookings, []),
         gate(canAny("visitors.read.all", "visitors.read.own"), api.visitors, []),
@@ -320,7 +320,7 @@ export default function App({ me, onLogout }) {
           <>
             <div className="stats">
               {COMPLAINTS_ENABLED && <div className="stat"><div className="num">{stats?.openComplaints ?? 0}</div><div className="label">Open complaints</div></div>}
-              <div className="stat"><div className="num">{stats?.notices ?? 0}</div><div className="label">Notice board posts</div></div>
+              {NOTICES_ENABLED && <div className="stat"><div className="num">{stats?.notices ?? 0}</div><div className="label">Notice board posts</div></div>}
               {admin && <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>}
               {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} dues · {stats?.pendingDuesFlats ?? 0} flats)</div></div>}
             </div>
@@ -339,7 +339,7 @@ export default function App({ me, onLogout }) {
                   {complaints.length === 0 && <div className="empty">No complaints yet.</div>}
                   <button className="btn secondary" onClick={() => setTab("Complaints")}>View all complaints →</button>
                 </div>}
-                {can("notices.read") && <div className="card">
+                {NOTICES_ENABLED && can("notices.read") && <div className="card">
                   <h2>Latest notice</h2>
                   <p className="sub">From the RWA notice board.</p>
                   {notices[0] ? (
@@ -393,7 +393,7 @@ export default function App({ me, onLogout }) {
               </div>
             )}
 
-            {tab === "Notices" && (
+            {NOTICES_ENABLED && tab === "Notices" && (
               <div className="card">
                 <h2>Notice Board</h2>
                 <p className="sub">Announcements from the RWA office — water shutdowns, meetings, security updates.</p>
