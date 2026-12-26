@@ -23,6 +23,12 @@ const fakeIdentity = (code) => ({
   "unverified": { sub: "g-bad-1", email: "fake@gmail.com", email_verified: false, name: "Fake" },
   "disabled": { sub: "g-dis-1", email: "disabled.person@gmail.com", email_verified: true, name: "Disabled" },
   "super-admin": { sub: "g-super-1", email: "srsenp00@gmail.com", email_verified: true, name: "Founder" },
+  "claim-owner": { sub: "g-claim-owner", email: "claim.owner@gmail.com", email_verified: true, name: "Claim Owner" },
+  "claim-owner-2": { sub: "g-claim-owner-2", email: "second.owner@gmail.com", email_verified: true, name: "Second Owner" },
+  "claim-family": { sub: "g-claim-family", email: "family.one@gmail.com", email_verified: true, name: "Family One" },
+  "claim-family-2": { sub: "g-claim-family-2", email: "family.two@gmail.com", email_verified: true, name: "Family Two" },
+  "claim-family-3": { sub: "g-claim-family-3", email: "family.three@gmail.com", email_verified: true, name: "Family Three" },
+  "claim-waiting": { sub: "g-claim-waiting", email: "waiting.member@gmail.com", email_verified: true, name: "Waiting Member" },
 }[code]);
 function fakeIdToken(claims) {
   const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -555,4 +561,143 @@ test("demo mode: only committee or super admin; records created in demo never ap
   const ownerTry = await asDemo(owner, "GET", "/api/notices");
   assert.equal(ownerTry.status, 200);
   assert.ok(!ownerTry.data.some(n => n.title === "Demo only notice"), "owner asking for demo gets real data");
+});
+
+// ---------- flat claims: one flat, one owner account; family members approved by the owner ----------
+test("flat claims: the flat must be in the registry, an owner claim needs the occupancy answer, and a flat with an owner account cannot take another owner", async () => {
+  const j1 = jar();
+  await googleSignIn(j1, "claim-owner");
+  const body = (extra) => ({ name: "Claim Owner", phone: "9876500011", ...extra });
+  let r = await j1.go("POST", "/api/auth/google/complete", body({ kind: "owner", flat: "ZZ-999", occupancy: "self" }));
+  assert.equal(r.status, 400); assert.match(r.data.error, /not in the society/);
+  r = await j1.go("POST", "/api/auth/google/complete", body({ kind: "owner", flat: "c-701" }));
+  assert.equal(r.status, 400, "occupancy answer is required for an owner claim");
+  r = await j1.go("POST", "/api/auth/google/complete", body({ kind: "owner", flat: "a-103", occupancy: "self" }));
+  assert.equal(r.status, 409, "A-103 already has an owner account");
+  assert.match(r.data.error, /Only one owner/);
+  // The same sign-up is accepted once it asks for a flat with no owner account.
+  r = await j1.go("POST", "/api/auth/google/complete", body({ kind: "owner", flat: "c-701", occupancy: "vacant" }));
+  assert.equal(r.status, 201);
+  assert.equal(r.data.user.role, "visitor", "still waiting for the committee");
+  assert.equal(r.data.user.flat, "-", "the flat is attached only after approval");
+});
+
+test("a family claim on a flat with no owner account becomes an owner claim for the committee; the committee approves it as owner", async () => {
+  const jx = jar();
+  await googleSignIn(jx, "claim-family-3");
+  const person = { name: "Family Three", phone: "9876500023" };
+  let r = await jx.go("POST", "/api/auth/google/complete", { ...person, kind: "family", flat: "A-101" });
+  assert.equal(r.status, 400, "the occupancy answer is still required");
+  r = await jx.go("POST", "/api/auth/google/complete", { ...person, kind: "family", flat: "A-101", occupancy: "self" });
+  assert.equal(r.status, 201);
+  const committee = await login(...USERS.committee);
+  const queue = await committee.req("GET", "/api/approvals");
+  const mine = queue.data.pending.find(p => p.name === "Family Three");
+  assert.ok(mine, "waiting in the committee queue");
+  assert.equal(mine.claim.kind, "owner");
+  assert.equal(mine.claim.flat, "A-101");
+  assert.equal(mine.claim.fromFamily, true);
+  const ok = await committee.req("POST", `/api/approvals/${mine.id}/approve`, { role: "owner" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.user.role, "owner");
+  assert.equal(ok.data.user.flat, "A-101");
+});
+
+test("family members wait for the flat's owner account; the committee does not decide them; the owner can approve or reject", async () => {
+  const jn = jar();
+  await googleSignIn(jn, "claim-family");
+  const fam = { name: "Family One", phone: "9876500021" };
+  let r = await jn.go("POST", "/api/auth/google/complete", { ...fam, kind: "family", flat: "A-103" });
+  assert.equal(r.status, 201);
+  const id = r.data.user.id;
+
+  const committee = await login(...USERS.committee);
+  const queue = await committee.req("GET", "/api/approvals");
+  assert.ok(!queue.data.pending.some(p => p.name === "Family One"), "family claims are not in the committee queue");
+  assert.equal((await committee.req("POST", `/api/approvals/${id}/approve`, { role: "owner" })).status, 409);
+  assert.equal((await committee.req("GET", "/api/family-requests")).status, 403, "only the owner account decides family requests");
+
+  const owner = await login(...USERS.owner);
+  const list = await owner.req("GET", "/api/family-requests");
+  assert.equal(list.status, 200);
+  assert.equal(list.data.flat, "A-103");
+  assert.ok(list.data.requests.some(x => x.id === id), "the owner sees the family request for their flat");
+  assert.equal((await owner.req("POST", `/api/family-requests/${id}/approve`, {})).status, 200);
+
+  const after = await jn.go("GET", "/api/auth/me");
+  assert.equal(after.data.user.role, "family");
+  assert.equal(after.data.user.flat, "A-103");
+  assert.equal((await jn.go("GET", "/api/dues")).status, 200, "family members see the flat's dues");
+  assert.equal((await jn.go("GET", "/api/complaints")).status, 200, "family members see their flat's complaints");
+  assert.ok(after.data.permissions.includes("visitors.create"));
+  assert.ok(after.data.permissions.includes("dues.read.own"));
+});
+
+test("a family request the owner rejects is switched off; the owner sees only their own flat's requests", async () => {
+  const j2 = jar();
+  await googleSignIn(j2, "claim-family-2");
+  const r = await j2.go("POST", "/api/auth/google/complete", { name: "Family Two", phone: "9876500022", kind: "family", flat: "A-103" });
+  assert.equal(r.status, 201);
+  const owner = await login(...USERS.owner);
+  assert.equal((await owner.req("POST", `/api/family-requests/${r.data.user.id}/reject`, {})).status, 200);
+  const list = await owner.req("GET", "/api/family-requests");
+  assert.ok(!list.data.requests.some(x => x.name === "Family Two"));
+  const tenant = await login(...USERS.tenant);
+  assert.equal((await tenant.req("GET", "/api/family-requests")).status, 403, "tenants cannot decide family requests");
+});
+
+test("the committee approves an owner claim on the flat the person named; a second owner claim on that flat is refused", async () => {
+  const committee = await login(...USERS.committee);
+  const queue = await committee.req("GET", "/api/approvals");
+  const mine = queue.data.pending.find(p => p.name === "Claim Owner");
+  assert.ok(mine, "owner claim is in the committee queue");
+  assert.equal(mine.claim.kind, "owner");
+  assert.equal(mine.claim.flat, "C-701");
+  assert.equal(mine.claim.occupancy, "Kept empty");
+
+  const jA = jar();
+  await googleSignIn(jA, "claim-owner-2");
+  const second = await jA.go("POST", "/api/auth/google/complete", { name: "Second Owner", phone: "9876500031", kind: "owner", flat: "C-701", occupancy: "rented" });
+  assert.equal(second.status, 201, "a second claim can wait while the first is decided");
+
+  const ok = await committee.req("POST", `/api/approvals/${mine.id}/approve`, { role: "owner" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.user.role, "owner");
+  assert.equal(ok.data.user.flat, "C-701");
+  const flats = await committee.req("GET", "/api/flats");
+  const c701 = flats.data.find(f => f.flat === "C-701");
+  assert.equal(c701.occupantType, "Vacant", "the flat record follows the owner's answer");
+
+  const late = await committee.req("POST", `/api/approvals/${second.data.user.id}/approve`, { role: "owner" });
+  assert.equal(late.status, 409);
+  assert.match(late.data.error, /Only one owner/);
+
+  const users = await committee.req("GET", "/api/users");
+  const tenant = users.data.find(u => u.username === "tenant");
+  const move = await committee.req("PATCH", `/api/users/${tenant.id}`, { role: "owner", flat: "A-103" });
+  assert.equal(move.status, 409, "editing a user into an owner of a flat that has one is refused");
+});
+
+test("a member who signed up before the flat question can name a flat; it is not attached until approved; family without an owner is not refused", async () => {
+  const jw = jar();
+  await googleSignIn(jw, "claim-waiting");
+  let r = await jw.go("POST", "/api/auth/google/complete", { name: "Waiting Member", phone: "9876500041" });
+  assert.equal(r.status, 201);
+  const choices = await jw.go("GET", "/api/claim/flats");
+  assert.equal(choices.status, 200);
+  const a103 = choices.data.flats.find(f => f.flat === "A-103");
+  assert.equal(a103.hasOwner, true, "the list says which flats already have an owner account");
+  assert.equal(choices.data.flats.find(f => f.flat === "B-505").hasOwner, false);
+  assert.equal((await jw.go("POST", "/api/claim", { kind: "owner", flat: "A-103", occupancy: "self" })).status, 409);
+  assert.equal((await jw.go("POST", "/api/claim", { kind: "owner", flat: "ZZ-1", occupancy: "self" })).status, 400);
+  r = await jw.go("POST", "/api/claim", { kind: "owner", flat: "b-505", occupancy: "vacant" });
+  assert.equal(r.status, 200);
+  const committee = await login(...USERS.committee);
+  const mine = (await committee.req("GET", "/api/approvals")).data.pending.find(p => p.name === "Waiting Member");
+  assert.equal(mine.flat, "", "no flat is attached while waiting");
+  assert.equal(mine.claim.flat, "B-505");
+  const asCommittee = await committee.req("POST", `/api/approvals/${mine.id}/approve`, { role: "rwa_admin" });
+  assert.equal(asCommittee.status, 200);
+  assert.equal(asCommittee.data.user.flat, "-", "a committee role never gets a flat from the claim");
+  assert.equal((await committee.req("POST", "/api/claim", { kind: "owner", flat: "B-505", occupancy: "vacant" })).status, 403, "only waiting members use this");
 });

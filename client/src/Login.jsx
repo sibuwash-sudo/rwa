@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import FlatClaimFields, { claimReady } from "./FlatClaimFields.jsx";
 import { SiteHeader, NavRow } from "./SiteNav.jsx";
 
 // Demo accounts for the sample society (fictional data). Rotate or remove before a real pilot.
@@ -35,7 +36,8 @@ export default function Login() {
   const [error, setError] = useState(GOOGLE_ERRORS[params.get("error")] || "");
   const [busy, setBusy] = useState(false);
   const [gInfo, setGInfo] = useState(null);
-  const [gForm, setGForm] = useState({ name: "", flat: "", phone: "" });
+  const [gForm, setGForm] = useState({ name: "", phone: "", kind: "", flat: "", occupancy: "" });
+  const [flatList, setFlatList] = useState([]);
 
   useEffect(() => {
     api.auth.roles().then(d => { setRoles(d.roles); setUpcoming(d.upcoming || []); }).catch(() => setRoles([]));
@@ -43,6 +45,7 @@ export default function Login() {
       api.auth.googlePending()
         .then(d => { setGInfo(d); setGForm(f => ({ ...f, name: d.name || "" })); })
         .catch(() => setError("Your Google sign-in has expired. Start again with Continue with Google."));
+      api.auth.googleFlats().then(d => setFlatList(d.flats || [])).catch(() => {});
       return;
     }
     // If already signed in, go straight to the dashboard.
@@ -90,7 +93,7 @@ export default function Login() {
           <h1 id="login-h">Sign in to RWA Sewa</h1>
           {googleStep ? (
             <>
-              <p className="sub">Signed in with Google as <b>{gInfo?.email || "…"}</b>. Add your name and mobile, and you are in. The RWA office can verify you later, and verified members get a ✓ badge.</p>
+              <p className="sub">Signed in with Google as <b>{gInfo?.email || "…"}</b>. Tell us which flat you own or belong to. Owners are checked by the RWA office. Family members are approved by the flat owner.</p>
               <form className="login-form" onSubmit={submitGoogle}>
                 <label>Full name
                   <input autoComplete="name" required value={gForm.name} onChange={e => setGForm({ ...gForm, name: e.target.value })} />
@@ -98,11 +101,9 @@ export default function Login() {
                 <label>Mobile number
                   <input autoComplete="tel" inputMode="tel" required placeholder="10-digit mobile" value={gForm.phone} onChange={e => setGForm({ ...gForm, phone: e.target.value })} />
                 </label>
-                <label>Flat number (optional)
-                  <input placeholder="e.g. A-103" value={gForm.flat} onChange={e => setGForm({ ...gForm, flat: e.target.value })} />
-                </label>
+                <FlatClaimFields value={gForm} onChange={p => setGForm(f => ({ ...f, ...p }))} flats={flatList} />
                 {error && <div className="error" role="alert">⚠️ {error}</div>}
-                <button className="btn big" type="submit" disabled={busy || !gInfo}>{busy ? "Joining…" : "Join RWA Sewa"}</button>
+                <button className="btn big" type="submit" disabled={busy || !gInfo || !claimReady(gForm, flatList)}>{busy ? "Sending…" : "Send request"}</button>
               </form>
             </>
           ) : (
