@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import OwnerInvites from "./OwnerInvites.jsx";
-import OwnerRecords from "./OwnerRecords.jsx";
 import PropertyRequests from "./PropertyRequests.jsx";
 
 // Committee approvals: people who signed up with Google wait here until a committee member
@@ -124,7 +123,6 @@ export default function Approvals({ me, onError }) {
       </div>
 
       <OwnerInvites onError={onError} />
-      <OwnerRecords onError={onError} />
       <PropertyRequests onError={onError} />
 
       <div className="card">

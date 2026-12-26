@@ -186,10 +186,19 @@ function splitDemo(root) {
   root.society = { id: "soc-1", name: "", area: "", city: "Delhi", towers: 0, flats: 0 };
   return true;
 }
+// Owners held as "pending" (the old records hold) are approved: committee approval now opens the records.
+function releaseOwnerRecords(data) {
+  let changed = false;
+  for (const u of data.users || []) {
+    if (u && u.role === "owner" && u.ownerStatus === "pending") { u.ownerStatus = "approved"; changed = true; }
+  }
+  return changed;
+}
 function migrate(data) {
   const a = ensureUsers(data);
   const b = process.env.RWA_DEMO_SPLIT === "0" ? false : splitDemo(data);
-  return a || b;
+  const c = releaseOwnerRecords(data);
+  return a || b || c;
 }
 
 // Runs fn with the given data mode ("real" or "demo"). Used by the request middleware after the role check.

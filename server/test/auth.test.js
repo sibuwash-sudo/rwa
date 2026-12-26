@@ -747,22 +747,14 @@ test("committee invites an owner: only that Google email can accept, once; the m
   assert.equal(again.location, "/login?error=invite_invalid", "a used link is refused");
 });
 
-test("an owner approved by the committee waits: no records until the committee shows them", async () => {
-  const committee = await login(...USERS.committee);
-  const waiting = await committee.req("GET", "/api/owner-records/pending");
-  const mine = waiting.data.find(p => p.name === "Claim Owner");
-  assert.ok(mine, "approved owner is listed for records");
+test("an owner approved by the committee sees the flat's records at once; the old hold and its routes are gone", async () => {
   const jo = jar();
   await googleSignIn(jo, "claim-owner");
-  assert.equal((await jo.go("GET", "/api/dues")).status, 403, "no dues while records are waiting");
-  assert.equal((await jo.go("GET", "/api/family-requests")).status, 403);
-  const preview = await jo.go("GET", "/api/owner-preview");
-  assert.equal(preview.status, 200);
-  assert.equal(preview.data.flat, "C-701");
-  assert.equal((await committee.req("POST", `/api/owner-records/${mine.id}/show`, {})).status, 200);
-  assert.equal((await jo.go("GET", "/api/dues")).status, 200, "records open after the committee shows them");
-  assert.equal((await jo.go("GET", "/api/owner-preview")).status, 403);
-  assert.equal((await committee.req("POST", `/api/owner-records/${mine.id}/show`, {})).status, 409);
+  assert.equal((await jo.go("GET", "/api/dues")).status, 200, "dues are visible on approval");
+  assert.equal((await jo.go("GET", "/api/family-requests")).status, 200);
+  assert.equal((await jo.go("GET", "/api/owner-preview")).status, 404, "the waiting-owner preview is removed");
+  const committee = await login(...USERS.committee);
+  assert.equal((await committee.req("GET", "/api/owner-records/pending")).status, 404, "Show records is removed");
 });
 
 test("a manager claim goes to the committee and gives owner-level access to the flat, not family approval rights", async () => {
@@ -814,7 +806,7 @@ test("add property: flat must be in the registry (else committee contacts); bloc
   const me = await jp.go("GET", "/api/auth/me");
   assert.equal(me.data.user.flat, "C-802", "first approved flat becomes the main flat");
   assert.equal(me.data.user.role, "owner");
-  assert.equal(me.data.user.ownerStatus, "pending", "owner records wait for the committee, as for any owner");
+  assert.equal(me.data.user.ownerStatus, "approved", "committee approval opens the owner's records");
   assert.deepEqual(me.data.user.properties, ["C-802"]);
 
   const tenantReq = await jp.go("POST", "/api/property/requests", { kind: "tenant", flat: "B-402" });

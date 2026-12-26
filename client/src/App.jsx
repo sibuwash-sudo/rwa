@@ -8,7 +8,6 @@ import SocietyRequests from "./SocietyRequests.jsx";
 import FlatSetup from "./FlatSetup.jsx";
 import FamilyRequests from "./FamilyRequests.jsx";
 import ClaimFlatCard from "./ClaimFlatCard.jsx";
-import OwnerPending from "./OwnerPending.jsx";
 import AddProperty from "./AddProperty.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
@@ -344,8 +343,7 @@ export default function App({ me, onLogout }) {
 
             {tab === "Home" && (
               <div className="grid2">
-                {user.role === "owner" && user.ownerStatus === "pending" && <OwnerPending onError={setError} />}
-                {user.role === "owner" && user.ownerStatus !== "pending" && <FamilyRequests onError={setError} />}
+                {user.role === "owner" && <FamilyRequests onError={setError} />}
                 {user.role === "visitor" && <ClaimFlatCard onError={setError} />}
                 {!["rwa_admin", "super_admin", "secretary"].includes(user.role) && <AddProperty user={user} onError={setError} />}
                 {COMPLAINTS_ENABLED && canAny("complaints.read.all", "complaints.read.own") && <div className="card">

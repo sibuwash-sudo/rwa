@@ -98,8 +98,7 @@ const need = (...perms) => (req, res, next) =>
   A.canAny(req.user, perms) ? next() : res.status(403).json({ error: "Your role cannot do this." });
 const isAdmin = (u) => A.can(u, "complaints.read.all");
 // An owner whose records the committee has not shown yet gets the waiting member's access.
-const pendingOwner = (u) => !!u && u.role === "owner" && u.ownerStatus === "pending";
-const permsOf = (u, db) => A.effectivePerms(pendingOwner(u) ? "visitor" : u.role, db.secretaryPerms);
+const permsOf = (u, db) => A.effectivePerms(u.role, db.secretaryPerms);
 const ownFlat = (u, item, key = "flat") => !!u && item[key] === u.flat;
 
 // Public API routes. Everything else under /api needs a signed-in user.
@@ -636,8 +635,8 @@ app.post("/api/approvals/:id/approve", need("users.manage"), wrap(async (req, re
     if (existing && existing.id !== item.id) return res.status(409).json({ error: `Flat ${flat} already has an owner account (${existing.name}). Only one owner can be attached to a flat.` });
   }
   Object.assign(item, { role, flat: flat || "-", verified: true, active: true, approvedBy: req.user.username, approvedAt: new Date().toISOString() });
-  // An approved owner is an owner now, but the flat's records open only when the committee shows them.
-  if (role === "owner") item.ownerStatus = "pending";
+  // Committee approval opens the flat's records at once.
+  if (role === "owner") item.ownerStatus = "approved";
   else delete item.ownerStatus;
   if (role === "owner" && item.claim?.kind === "owner") {
     const f = registryFlat(db, flat);
@@ -1443,7 +1442,7 @@ module.exports = app;
 // Only the owner account of a flat sees and decides its family requests. Approval gives the family role on that flat.
 const ownerFamilyRequests = (db, owner) => (db.users || []).filter(u =>
   isPending(u) && u.claim?.kind === "family" && flatKey(u.claim.flat) === flatKey(owner.flat));
-const requireOwnerAccount = (req, res, next) => (req.user?.role === "owner" && !pendingOwner(req.user) ? next() : res.status(403).json({ error: "Only the flat's owner can decide family requests." }));
+const requireOwnerAccount = (req, res, next) => (req.user?.role === "owner" ? next() : res.status(403).json({ error: "Only the flat's owner can decide family requests." }));
 app.get("/api/family-requests", requireOwnerAccount, wrap(async (req, res) => {
   const db = await loadDB();
   const rows = ownerFamilyRequests(db, req.user).sort((a, b) => String(a.requestedAt || "").localeCompare(String(b.requestedAt || "")))
@@ -1510,29 +1509,6 @@ app.post("/api/invites/:id/revoke", need("users.manage"), wrap(async (req, res) 
   if (inviteStatus(item) !== "sent") return res.status(409).json({ error: "Only a waiting invitation can be revoked." });
   Object.assign(item, { status: "revoked", revokedBy: req.user.username, revokedAt: new Date().toISOString() });
   await saveDB(db); res.json({ ok: true });
-}));
-
-// ---------- owner records: an approved owner waits until the committee shows the flat's records ----------
-app.get("/api/owner-records/pending", need("users.manage"), wrap(async (req, res) => {
-  const db = await loadDB();
-  res.json((db.users || []).filter(pendingOwner).map(u => ({
-    id: u.id, name: u.name, flat: u.flat, email: u.email || "", phone: maskPhone(u.phone), approvedAt: u.approvedAt || null,
-  })));
-}));
-app.post("/api/owner-records/:id/show", need("users.manage"), wrap(async (req, res) => {
-  const db = await loadDB();
-  const item = (db.users || []).find(u => u.id === req.params.id);
-  if (!item) return res.status(404).json({ error: "not found" });
-  if (!pendingOwner(item)) return res.status(409).json({ error: "The records for this owner are already shown." });
-  Object.assign(item, { ownerStatus: "approved", recordsShownBy: req.user.username, recordsShownAt: new Date().toISOString() });
-  await saveDB(db); res.json({ ok: true });
-}));
-// What a waiting owner sees: the flat number and the owner name on the registry. Nothing else.
-app.get("/api/owner-preview", wrap(async (req, res) => {
-  if (!pendingOwner(req.user)) return res.status(403).json({ error: "Only an owner waiting for the committee can see this." });
-  const db = await loadDB();
-  const f = registryFlat(db, flatKey(req.user.flat));
-  res.json({ flat: req.user.flat, ownerName: f?.owner || "" });
 }));
 
 // ---------- add property: a signed-in member adds a flat to their account ----------
@@ -1608,7 +1584,7 @@ app.post("/api/property/requests/:id/approve", need("users.manage"), wrap(async 
   if (!me.flat || me.flat === "-") {
     const role = item.kind === "owner" ? "owner" : item.kind === "tenant" ? "tenant" : item.kind === "manager" ? "manager" : "family";
     Object.assign(me, { role, flat: item.flat, verified: true, active: true, approvedBy: req.user.username, approvedAt: new Date().toISOString() });
-    if (role === "owner") me.ownerStatus = "pending"; else delete me.ownerStatus;
+    if (role === "owner") me.ownerStatus = "approved"; else delete me.ownerStatus;
   }
   if (item.kind === "owner" && OCCUPANCY[item.occupancy]) Object.assign(f, { occupantType: OCCUPANCY[item.occupancy].occupantType, status: OCCUPANCY[item.occupancy].status, owner: f.owner || me.name, ownerPhone: f.ownerPhone || me.phone || "" });
   Object.assign(item, { status: "approved", decidedBy: req.user.username, decidedAt: new Date().toISOString() });
