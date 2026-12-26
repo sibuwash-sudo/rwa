@@ -34,7 +34,8 @@ const GROUPS = [
   ] },
   { heading: "Accounts", items: [
     // Committee sees every flat's dues; an owner or family member sees their own flat's dues (the server filters).
-    { label: "Dues & receipts", tab: "Flats & Dues", anchor: "dues-receipts", badge: "dues", needsAny: ["dues.read.all", "dues.read.own"] },
+    { label: "Dues", tab: "Flats & Dues", anchor: "dues-list", badge: "dues", needsAny: ["dues.read.all", "dues.read.own"] },
+    { label: "Receipts", tab: "Flats & Dues", anchor: "receipts", needsAny: ["dues.read.all", "dues.read.own"] },
     { label: "Maintenance rates", tab: "Flats & Dues", anchor: "maintenance-rates", needs: "dues.read.all" },
     { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
   ] },
