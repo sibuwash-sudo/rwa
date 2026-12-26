@@ -1093,3 +1093,28 @@ test("platform charge: only the super admin sets it and sees the platform report
   const committeeRates = await committee.req("GET", "/api/maintenance-rates");
   assert.equal(JSON.stringify(committeeRates.data).includes("platform"), false, "the committee's rates screen never carries the platform charge");
 });
+
+test("payments: each payment clears the penalty owed first, then the principal; partial payments carry the penalty on the rest", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "app.js"), "utf8");
+  const grab = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a) + 3); };
+  const T = { penaltyOn: true, penaltyPct: 18, penaltyMethod: "simple", penaltyPeriod: "month", gst: false };
+  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", `${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "");
+  const due = { id: "d1", flat: "A1", amount: 1000, dueDate: "2026-12-15" };
+  const none = dueLedger({ flats: [], payments: [] }, due, "2027-02-20");
+  assert.equal(none.penalty, 30, "no payments: same penalty as before");
+  assert.equal(none.payable, 1030);
+
+  // 100 paid on 10 Jan: the 15 penalty of 1 Jan is cleared first, the other 85 reduces the principal.
+  const withPay = dueLedger({ flats: [], payments: [{ id: "p1", dueId: "d1", amount: 100, paidOn: "2027-01-10", createdAt: "2027-01-10T10:00:00Z" }] }, due, "2027-02-20");
+  assert.equal(Math.round(withPay.penaltyPaid), 15, "penalty is paid first");
+  assert.equal(Math.round(withPay.principalPaid), 85, "the rest goes to principal");
+  assert.equal(withPay.balance, 915, "principal left after the payment");
+  assert.equal(withPay.penalty, 14, "1 Feb penalty on 915 is 13.725, shown as 14");
+  assert.equal(withPay.payable, 929);
+  assert.equal(withPay.paid, 100);
+
+  // 20 paid on 10 Jan: only 15 of penalty can be cleared, 5 goes to principal.
+  const small = dueLedger({ flats: [], payments: [{ id: "p2", dueId: "d1", amount: 20, paidOn: "2027-01-10", createdAt: "x" }] }, due, "2027-01-20");
+  assert.equal(small.penalty, 0, "the penalty of 15 is cleared");
+  assert.equal(small.balance, 995, "5 more goes to principal");
+});

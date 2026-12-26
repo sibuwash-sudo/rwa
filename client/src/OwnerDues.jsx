@@ -39,7 +39,7 @@ export default function OwnerDues({ onOpen, onError }) {
     setBusy(true);
     try {
       // Pay the balance still due on each due (partly paid dues pay only what is left).
-      const err = await startPayment(rows.map(r => ({ id: r.id, flat: r.flat, month: r.month, amount: r.balance, status: "Pending" })));
+      const err = await startPayment(rows.map(r => ({ id: r.id, flat: r.flat, month: r.month, amount: r.payable, status: "Pending" })));
       if (err) onError(err);
     } catch (e) { onError(e.message); } finally { setBusy(false); }
   };
