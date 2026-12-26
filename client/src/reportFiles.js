@@ -249,6 +249,19 @@ export async function buildPdf(rep) {
     doc.text("Scan to verify this statement.", M, y + 36);
     doc.text(`Statement no. ${st.no}`, M, y + 40);
   }
+  // Payment QR: scanning it in any UPI app opens a payment of the total due to the society.
+  if (st.upiId && s.total > 0) {
+    const payee = encodeURIComponent(soc.name || "Society");
+    const note = encodeURIComponent(`RWA maintenance ${st.no || ""}`.trim()).slice(0, 80);
+    const link = `upi://pay?pa=${encodeURIComponent(st.upiId)}&pn=${payee}&am=${Number(s.total).toFixed(2)}&cu=INR&tn=${note}`;
+    const payQr = await qrDataUrl(link);
+    const px = M + 62;
+    doc.addImage(payQr, "PNG", px, y, 32, 32);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(...INK);
+    doc.text(`Scan to pay Rs. ${s.total}`, px, y + 36);
+    doc.setFont("helvetica", "normal"); doc.setTextColor(...MUTED);
+    doc.text("Any UPI app", px, y + 40);
+  }
   const sigX = 120;
   doc.setDrawColor(...INK); doc.setLineWidth(0.3);
   doc.line(sigX, y + 26, RIGHT, y + 26);
