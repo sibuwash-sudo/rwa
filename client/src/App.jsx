@@ -10,6 +10,7 @@ import FlatSetup from "./FlatSetup.jsx";
 import FamilyRequests from "./FamilyRequests.jsx";
 import OwnerDues from "./OwnerDues.jsx";
 import { startPayment } from "./upi.js";
+import RecordPayment from "./RecordPayment.jsx";
 import ClaimFlatCard from "./ClaimFlatCard.jsx";
 import AddProperty from "./AddProperty.jsx";
 import MainProperty from "./MainProperty.jsx";
@@ -659,10 +660,11 @@ export default function App({ me, onLogout }) {
                         {d.resident || "Resident"} · Reminder due
                       </div>
                       <div className="actions">
-                        {!admin && <button className="btn small" onClick={() => startPayment([d]).then(err => err && setError(err)).catch(e => setError(e.message))}>Pay now {inr(d.amount)}</button>}
+                        {!admin && <button className="btn small" onClick={() => startPayment([{ ...d, amount: d.payable ?? d.amount }]).then(err => err && setError(err)).catch(e => setError(e.message))}>Pay now {inr(d.payable ?? d.amount)}</button>}
                         {admin && (
                           <>
                             <button className="btn small" onClick={() => act(() => api.updateDue(d.id, { status: "Paid" }))}>Mark paid → issue receipt</button>
+                            <RecordPayment due={d} onError={setError} onChanged={() => api.dues().then(setDues).catch(() => {})} />
                             <button className="btn small secondary" onClick={async () => { const ok = await copyText(reminderText(d, stats?.society?.name)); setError(ok ? "" : "Could not copy automatically — select the text from the reminder manually."); setReminded(d.id); }}>{reminded === d.id ? "Reminder copied ✓" : "Copy reminder message"}</button>
                           </>
                         )}

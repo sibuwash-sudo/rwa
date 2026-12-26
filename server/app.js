@@ -1262,9 +1262,8 @@ app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => 
     const dues = (db.dues || [])
       .filter(d => flatKey(d.flat) === key && d.status !== "Paid")
       .map(d => {
-        const paid = duePaid(db, d.id);
-        const balance = Math.max(0, Number(d.amount || 0) - paid);
-        const penalty = penaltyFor(balance, d.dueDate, terms, today);
+        const led = dueLedger(db, d, today);
+        const paid = led.paid, balance = led.balance, penalty = led.penalty;
         return { id: d.id, flat: d.flat, month: d.month || "", dueDate: d.dueDate || "", amount: Number(d.amount || 0), paid, balance, penalty, payable: balance + penalty, status: d.status || "Pending" };
       })
       .filter(d => d.balance > 0)
@@ -1315,6 +1314,15 @@ app.patch("/api/dues/:id", need("dues.manage"), wrap(async (req, res) => {
   const item = (db.dues || []).find(x => x.id === req.params.id);
   if (!item) return res.status(404).json({ error: "not found" });
   Object.assign(item, body(req, ["status", "amount", "month", "dueDate", "resident"]));
+  // Marking a due paid records the whole amount still owed (penalty first, then principal), so the ledger agrees with the status.
+  if (item.status === "Paid") {
+    const led = dueLedger(db, item);
+    if (led.payable > 0) {
+      db.payments ||= [];
+      db.payments.push({ id: uid("pay"), dueId: item.id, flat: item.flat, amount: led.payable, mode: "cash", reference: "Marked paid",
+        paidOn: todayIso(), penaltyPart: led.penalty, principalPart: led.balance, recordedBy: req.user.username, createdAt: new Date().toISOString() });
+    }
+  }
   if (item.status === "Paid" && !item.receiptNo) {
     item.receiptNo = "RS-2026-" + String(1044 + db.dues.filter(d => d.receiptNo).length);
     item.paidAt = new Date().toISOString();
@@ -1325,7 +1333,7 @@ app.patch("/api/dues/:id", need("dues.manage"), wrap(async (req, res) => {
 // ---------- dues: payment records, partial payments, reminder log (Phase 1, items 2–4) ----------
 const PAYMENT_MODES = ["cash", "upi", "bank", "online"];
 const duePaid = (db, dueId) => (db.payments || []).filter(p => p.dueId === dueId).reduce((s, p) => s + Number(p.amount || 0), 0);
-const dueRemaining = (db, d) => Math.max(0, Number(d.amount || 0) - duePaid(db, d.id));
+const dueRemaining = (db, d) => dueLedger(db, d).payable;
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 app.get("/api/dues/:id/payments", need("dues.read.all", "dues.read.own"), wrap(async (req, res) => {
@@ -1350,9 +1358,13 @@ app.post("/api/dues/:id/payments", need("dues.manage"), wrap(async (req, res) =>
   const paidOn = req.body?.paidOn ? String(req.body.paidOn).slice(0, 10) : todayIso();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) return res.status(400).json({ error: "paidOn must be a date (YYYY-MM-DD)" });
   db.payments ||= [];
+  // Penalty first, then principal (the same order the ledger uses).
+  const owedPenalty = dueLedger(db, due).penalty;
+  const penaltyPart = Math.min(amount, owedPenalty);
   const payment = {
     id: uid("pay"), dueId: due.id, flat: due.flat, amount, mode: req.body.mode,
     reference: String(req.body.reference || "").slice(0, 80), paidOn,
+    penaltyPart, principalPart: amount - penaltyPart,
     recordedBy: req.user.username, createdAt: new Date().toISOString(),
   };
   db.payments.push(payment);
@@ -1530,13 +1542,45 @@ function penaltyFor(balance, dueDate, terms, today) {
   }
   return Math.round(p);
 }
+// The ledger of one due, as of a day. Payments are settled in date order: each payment clears the penalty owed first,
+// then the principal. Penalty accrues day by day after the pay-by date, on what is still owed at that time:
+// per month on each 1st (a change of month); per day on every day. Simple interest is on the principal;
+// compound interest is on the principal and the penalty already owed.
+function dueLedger(db, d, today = todayIST()) {
+  const reg = (db.flats || []).find(f => flatKey(f.flat) === flatKey(d.flat));
+  const terms = termsFor(db, reg ? flatCategory(db, reg) : "");
+  const r = terms.penaltyPct / 100;
+  const pays = (db.payments || [])
+    .filter(p => p.dueId === d.id && p.paidOn && p.paidOn <= today)
+    .sort((a, b) => String(a.paidOn).localeCompare(String(b.paidOn)) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  let principal = Math.max(0, Number(d.amount || 0)), penalty = 0, penaltyAccrued = 0, penaltyPaid = 0, principalPaid = 0, paid = 0, i = 0;
+  const settle = (amount) => {
+    paid += amount;
+    const toPenalty = Math.min(amount, penalty); penalty -= toPenalty; penaltyPaid += toPenalty;
+    const toPrincipal = Math.min(amount - toPenalty, principal); principal -= toPrincipal; principalPaid += toPrincipal;
+  };
+  const paysOn = (day) => { while (i < pays.length && pays[i].paidOn <= day) { settle(Number(pays[i].amount || 0)); i++; } };
+  const accrues = terms.penaltyOn && r > 0 && !!d.dueDate;
+  if (!accrues) { paysOn(today); }
+  else {
+    paysOn(d.dueDate);
+    const nextDay = (iso) => new Date(Date.parse(iso + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
+    for (let day = nextDay(d.dueDate); day <= today; day = nextDay(day)) {
+      if (principal + penalty > 0 && (terms.penaltyPeriod === "day" || day.endsWith("-01"))) {
+        const base = terms.penaltyMethod === "compound" ? principal + penalty : principal;
+        const add = terms.penaltyPeriod === "day" ? base * r / 365 : base * r / 12;
+        penalty += add; penaltyAccrued += add;
+      }
+      paysOn(day);
+    }
+  }
+  const penaltyOwed = Math.round(penalty);
+  return { paid, principalPaid, penaltyPaid, penaltyAccrued: Math.round(penaltyAccrued), balance: principal, penalty: penaltyOwed,
+    payable: principal + penaltyOwed };
+}
 // Paid, penalty and payable for one due. Used wherever a due is shown.
 function dueCharges(db, d, today = todayIST()) {
-  const paid = duePaid(db, d.id);
-  const balance = Math.max(0, Number(d.amount || 0) - paid);
-  const reg = (db.flats || []).find(f => flatKey(f.flat) === flatKey(d.flat));
-  const penalty = penaltyFor(balance, d.dueDate, termsFor(db, reg ? flatCategory(db, reg) : ""), today);
-  return { paid, balance, penalty, payable: balance + penalty };
+  return dueLedger(db, d, today);
 }
 // Every due of the given flats as report rows: the amount split into base and GST, the penalty so far, and what is payable.
 function reportRowsFor(db, keys, mainKey, society) {
@@ -1548,14 +1592,12 @@ function reportRowsFor(db, keys, mainKey, society) {
     const category = reg ? flatCategory(db, reg) : "";
     const terms = termsFor(db, category);
     for (const d of (db.dues || []).filter(x => flatKey(x.flat) === key)) {
-      const paid = duePaid(db, d.id);
+      const led = dueLedger(db, d, today);
       const amount = Number(d.amount || 0);
       const base = d.base != null ? Number(d.base) : amount;
       const gst = d.base != null ? Number(d.gst || 0) : 0;
-      const balance = Math.max(0, amount - paid);
-      const penalty = penaltyFor(balance, d.dueDate, terms, today);
       rows.push({ id: d.id, society, flat, block: reg ? blockName(db, reg) : "", main: key === mainKey, category, month: d.month || "",
-        issuedOn: d.issuedOn || "", dueDate: d.dueDate || "", base, gst, amount, paid, balance, penalty, payable: balance + penalty,
+        issuedOn: d.issuedOn || "", dueDate: d.dueDate || "", base, gst, amount, paid: led.paid, balance: led.balance, penalty: led.penalty, payable: led.payable,
         status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
     }
   }

@@ -125,6 +125,7 @@ export const api = {
   dues: () => req("/api/dues"),
   createDue: (b) => req("/api/dues", { method: "POST", body: JSON.stringify(b) }),
   updateDue: (id, b) => req(`/api/dues/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  recordPayment: (id, b) => req(`/api/dues/${id}/payments`, { method: "POST", body: JSON.stringify(b) }),
   suggestions: () => req("/api/suggestions"),
   createSuggestion: (b) => req("/api/suggestions", { method: "POST", body: JSON.stringify(b) }),
   updateSuggestion: (id, b) => req(`/api/suggestions/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
