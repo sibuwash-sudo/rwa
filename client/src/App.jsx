@@ -7,6 +7,7 @@ import Approvals from "./Approvals.jsx";
 import SocietyRequests from "./SocietyRequests.jsx";
 import FlatSetup from "./FlatSetup.jsx";
 import FamilyRequests from "./FamilyRequests.jsx";
+import OwnerDues from "./OwnerDues.jsx";
 import ClaimFlatCard from "./ClaimFlatCard.jsx";
 import AddProperty from "./AddProperty.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
@@ -355,14 +356,15 @@ export default function App({ me, onLogout }) {
         {!loading && (
           <>
             <div className="stats">
-              {COMPLAINTS_ENABLED && <div className="stat"><div className="num">{stats?.openComplaints ?? 0}</div><div className="label">Open complaints</div></div>}
-              {NOTICES_ENABLED && <div className="stat"><div className="num">{stats?.notices ?? 0}</div><div className="label">Notice board posts</div></div>}
-              {admin && <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>}
-              {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} dues · {stats?.pendingDuesFlats ?? 0} flats)</div></div>}
+              {COMPLAINTS_ENABLED && <button type="button" className="stat stat-link" onClick={() => go("Complaints")}><span className="num">{stats?.openComplaints ?? 0}</span><span className="label">Open complaints</span></button>}
+              {NOTICES_ENABLED && <button type="button" className="stat stat-link" onClick={() => go("Notices")}><span className="num">{stats?.notices ?? 0}</span><span className="label">Notice board posts</span></button>}
+              {admin && <button type="button" className="stat stat-link" onClick={() => go("Flats & Dues")}><span className="num">{stats?.totalFlats ?? 0}</span><span className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</span></button>}
+              {admin && <button type="button" className="stat stat-link" onClick={() => go("Flats & Dues", "dues-list")}><span className="num">{inr(stats?.pendingDuesAmount)}</span><span className="label">Dues pending ({stats?.pendingDues ?? 0} dues · {stats?.pendingDuesFlats ?? 0} flats)</span></button>}
             </div>
 
             {tab === "Home" && (
               <div className="grid2">
+                {user.role === "owner" && <OwnerDues dues={dues} onOpen={() => go("Flats & Dues", "dues-list")} />}
                 {user.role === "owner" && <FamilyRequests onError={setError} />}
                 {user.role === "visitor" && <ClaimFlatCard onError={setError} />}
                 {!["rwa_admin", "super_admin", "secretary"].includes(user.role) && <AddProperty user={user} onError={setError} />}

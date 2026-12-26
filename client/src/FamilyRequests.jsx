@@ -23,6 +23,8 @@ export default function FamilyRequests({ onError }) {
     } catch (e) { onError(e.message); } finally { setBusy(""); }
   };
 
+  // Nothing waiting: the card is not shown (a message stays visible right after the last decision).
+  if (data && data.requests.length === 0 && !msg) return null;
   return (
     <div className="card">
       <h2>Family member requests</h2>
