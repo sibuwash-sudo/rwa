@@ -47,7 +47,7 @@ const GROUPS = [
 import { useState } from "react";
 import { COMPLAINTS_ENABLED, NOTICES_ENABLED } from "./features.js";
 
-export default function SideNav({ tabs, tab, target, go, can, badges = {}, actions = {} }) {
+export default function SideNav({ tabs, tab, target, go, can, badges = {}, actions = {}, open = false, onClose = () => {} }) {
   // Each heading opens and closes like a tree branch. Groups start open; a group can be closed.
   const [closed, setClosed] = useState({});
   const toggle = (h) => setClosed(c => ({ ...c, [h]: !c[h] }));
@@ -70,7 +70,9 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
     </>
   );
   return (
-    <aside className="side" aria-label="Sections">
+    <>
+    {open && <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />}
+    <aside className={`side${open ? " open" : ""}`} aria-label="Sections">
       {GROUPS.map(g => {
         const items = g.items.filter(visible);
         if (items.length === 0) return null;
@@ -84,13 +86,13 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
             {items.map(item => {
               const key = `${g.heading}-${item.label}`;
               if (item.href) return <a key={key} className="side-item" href={item.href}>{body(item)}</a>;
-              if (item.action) return <button key={key} type="button" className="side-item" onClick={() => actions[item.action]?.()}>{body(item)}</button>;
+              if (item.action) return <button key={key} type="button" className="side-item" onClick={() => { actions[item.action]?.(); onClose(); }}>{body(item)}</button>;
               const active = isActive(item);
               return (
                 <button key={key} type="button" title={item.hint || item.label}
                   className={`side-item${active ? " active" : ""}`}
                   aria-current={active ? "page" : undefined}
-                  onClick={() => go(item.tab, item.anchor || null)}>
+                  onClick={() => { go(item.tab, item.anchor || null); onClose(); }}>
                   {body(item)}
                 </button>
               );
@@ -100,5 +102,6 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
         );
       })}
     </aside>
+    </>
   );
 }
