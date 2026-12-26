@@ -54,7 +54,7 @@ export default function Landing() {
   const liveNums = [
     { n: stats?.totalFlats ?? "—", l: "flats in the demo registry" },
     { n: stats?.openComplaints ?? "—", l: "open complaints" },
-    { n: stats ? inr(stats.pendingDuesAmount) : "—", l: `dues pending (${stats?.pendingDues ?? "—"} flats)` },
+    { n: stats ? inr(stats.pendingDuesAmount) : "—", l: `dues pending (${stats?.pendingDues ?? "—"} dues · ${stats?.pendingDuesFlats ?? "—"} flats)` },
     { n: stats?.availableProviders ?? "—", l: "service providers available" },
   ];
 

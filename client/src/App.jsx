@@ -322,7 +322,7 @@ export default function App({ me, onLogout }) {
               {COMPLAINTS_ENABLED && <div className="stat"><div className="num">{stats?.openComplaints ?? 0}</div><div className="label">Open complaints</div></div>}
               <div className="stat"><div className="num">{stats?.notices ?? 0}</div><div className="label">Notice board posts</div></div>
               {admin && <div className="stat"><div className="num">{stats?.totalFlats ?? 0}</div><div className="label">Flats in registry · {stats?.vacantFlats ?? 0} vacant</div></div>}
-              {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} flats)</div></div>}
+              {admin && <div className="stat"><div className="num">{inr(stats?.pendingDuesAmount)}</div><div className="label">Dues pending ({stats?.pendingDues ?? 0} dues · {stats?.pendingDuesFlats ?? 0} flats)</div></div>}
             </div>
 
             {tab === "Home" && (

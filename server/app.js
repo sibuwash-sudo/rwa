@@ -132,6 +132,7 @@ app.get("/api/stats", wrap(async (req, res) => {
     totalFlats: (db.flats || []).length,
     vacantFlats: (db.flats || []).filter(f => f.occupantType === "Vacant").length,
     pendingDues: (db.dues || []).filter(d => d.status !== "Paid").length,
+    pendingDuesFlats: new Set((db.dues || []).filter(d => d.status !== "Paid").map(d => d.flat)).size,
     pendingDuesAmount: (db.dues || []).filter(d => d.status !== "Paid").reduce((s, d) => s + dueRemaining(db, d), 0),
     prepaidMeters: (db.meters || []).filter(m => m.type === "Prepaid").length,
     lowBalanceMeters: (db.meters || []).filter(m => m.type === "Prepaid" && Number(m.balance) < 300).length,
@@ -322,6 +323,7 @@ app.get("/api/overview", need("dashboard.overview"), wrap(async (req, res) => {
     },
     pending: {
       pendingDues: unpaid.length,
+      pendingDuesFlats: new Set(unpaid.map(d => d.flat)).size,
       pendingDuesAmount: unpaid.reduce((s, d) => s + dueRemaining(db, d), 0),
       pendingComplaints: openComplaints.length,
       highPriorityComplaints: openComplaints.filter(c => c.priority === "High").length,
