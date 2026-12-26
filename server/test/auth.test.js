@@ -1090,8 +1090,10 @@ test("platform charge: only the super admin sets it and sees the platform report
   assert.equal(typeof rep.data.statement.fingerprint, "string");
   assert.ok(rep.data.statement.fingerprint.length === 16, "fingerprint");
   assert.equal(typeof rep.data.verifyToken, "string", "QR token");
-  const ownerTotal = rep.data.rows.reduce((t, r) => t + r.payable, 0);
-  assert.equal(rep.data.statement.total, ownerTotal, "the statement total is the owner-visible total, without the platform charge");
+  // The total is the payable plus the platform charge (and its GST) on each unpaid due.
+  const shown = rep.data.rows.reduce((t, r) => t + r.payable + (r.platform || 0) + (r.platformGst || 0), 0);
+  assert.equal(rep.data.statement.total, shown, "the statement total includes the platform charge on the unpaid dues");
+  assert.ok(rep.data.rows.some(r => r.platform > 0), "the platform charge is worked out on unpaid dues");
   const ownerReport = await owner.req("GET", "/api/my-dues-report");
   assert.equal(ownerReport.status, 200);
   assert.equal(JSON.stringify(ownerReport.data).includes("platform"), false, "the owner's report never carries the platform charge");
@@ -1106,7 +1108,7 @@ test("pay-by date: a due without one is payable by the 15th of its month, and ca
   const grab = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a) + 3); };
   const payPrelude = src.slice(src.indexOf("const MONTH_ABBR"), src.indexOf("\nconst monthLabelOf"));
   const T = { penaltyOn: true, penaltyPct: 18, penaltyMethod: "simple", penaltyPeriod: "month", gst: false };
-  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", `${payPrelude}\n${grab("payByOf")}\n${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "");
+  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", "gstRateOf", "currentSocietyRecord", `${payPrelude}\n${grab("payByOf")}\n${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "", () => 0, () => ({}));
   const db = { flats: [], payments: [] };
   const withDate = dueLedger(db, { id: "a", flat: "A1", amount: 1000, dueDate: "2026-11-15", month: "Nov 2026" }, "2026-12-26");
   const noDate = dueLedger(db, { id: "b", flat: "A1", amount: 1000, dueDate: "", month: "Nov 2026" }, "2026-12-26");
@@ -1116,12 +1118,30 @@ test("pay-by date: a due without one is payable by the 15th of its month, and ca
   assert.equal(noMonth.penalty, 0, "no pay-by date and no month: no penalty");
 });
 
+test("gst: a due stored before the GST rate was set gets GST from the registration date; earlier and paid dues do not", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "app.js"), "utf8");
+  const grab = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a) + 3); };
+  const payPrelude = src.slice(src.indexOf("const MONTH_ABBR"), src.indexOf("\nconst monthLabelOf"));
+  const T = { penaltyOn: false, penaltyPct: 0, penaltyMethod: "simple", penaltyPeriod: "month", gst: true };
+  const chargeOf = new Function("termsFor", "flatCategory", "flatKey", "todayIST", "gstRateOf", "currentSocietyRecord", `${payPrelude}\n${grab("chargeOf")}; return chargeOf;`)(() => T, () => "LIG", k => k, () => "", () => 18, () => ({ gstFrom: "2026-12-01" }));
+  const db = { flats: [{ flat: "A1" }], payments: [] };
+  const dec = chargeOf(db, { id: "1", flat: "A1", amount: 500, month: "Dec 2026" });
+  assert.equal(dec.gst, 90, "issued on the registration date or later: 18% GST");
+  assert.equal(dec.amount, 590);
+  const nov = chargeOf(db, { id: "2", flat: "A1", amount: 500, month: "Nov 2026" });
+  assert.equal(nov.gst, 0, "issued before the registration date: no GST");
+  const paid = chargeOf(db, { id: "3", flat: "A1", amount: 500, month: "Dec 2026", status: "Paid" });
+  assert.equal(paid.amount, 500, "a due already paid keeps its amount");
+  const split = chargeOf(db, { id: "4", flat: "A1", amount: 500, base: 500, gst: 0, month: "Dec 2026" });
+  assert.equal(split.amount, 500, "a due with a stored split is not changed");
+});
+
 test("payments: each payment clears the penalty owed first, then the principal; partial payments carry the penalty on the rest", () => {
   const src = require("fs").readFileSync(require("path").join(__dirname, "..", "app.js"), "utf8");
   const grab = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a) + 3); };
   const payPrelude = src.slice(src.indexOf("const MONTH_ABBR"), src.indexOf("\nconst monthLabelOf"));
   const T = { penaltyOn: true, penaltyPct: 18, penaltyMethod: "simple", penaltyPeriod: "month", gst: false };
-  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", `${payPrelude}\n${grab("payByOf")}\n${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "");
+  const dueLedger = new Function("termsFor", "flatCategory", "flatKey", "todayIST", "gstRateOf", "currentSocietyRecord", `${payPrelude}\n${grab("payByOf")}\n${grab("dueLedger")}; return dueLedger;`)(() => T, () => "", k => k, () => "", () => 0, () => ({}));
   const due = { id: "d1", flat: "A1", amount: 1000, dueDate: "2026-12-15" };
   const none = dueLedger({ flats: [], payments: [] }, due, "2027-02-20");
   assert.equal(none.penalty, 30, "no payments: same penalty as before");
