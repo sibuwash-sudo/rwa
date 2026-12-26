@@ -39,6 +39,8 @@ const VIEW_OPTIONS = [
   { id: "secretary", label: "Secretary" },
   { id: "owner", label: "Flat owner" },
   { id: "tenant", label: "Tenant" },
+  { id: "family", label: "Family member" },
+  { id: "manager", label: "Manager of a flat" },
   { id: "service_provider", label: "Service provider" },
   { id: "gig_worker", label: "Guard / gig worker" },
   { id: "visitor", label: "Registered member" },
@@ -47,24 +49,30 @@ function ViewAsPicker({ viewingAs, currentRole, currentFlat }) {
   // The select shows the role the server is actually using. A pending pick (owner/tenant) waits for a flat.
   const [pending, setPending] = useState(null);
   const [flat, setFlat] = useState(viewingAs && currentFlat !== "-" ? currentFlat : "");
+  const [flats, setFlats] = useState(null);
   const shown = pending ?? (viewingAs ? currentRole : "");
-  const needsFlat = shown === "owner" || shown === "tenant";
+  const needsFlat = ["owner", "tenant", "family", "manager"].includes(shown);
   const apply = (r, f) => { setViewAs(r ? { role: r, flat: f || "-" } : null); window.location.reload(); };
+  // Flats come from the society's registry, so the super admin can open any flat.
+  useEffect(() => { if (needsFlat && flats === null) api.viewAsFlats().then(d => setFlats(d.flats || [])).catch(() => setFlats([])); }, [needsFlat]);
   return (
     <label className="view-as">
       <span>View as</span>
       <select value={shown} onChange={e => {
         const r = e.target.value;
         if (!r) { setPending(null); apply("", ""); return; }
-        if (r === "owner" || r === "tenant") { setPending(r); return; }
+        if (["owner", "tenant", "family", "manager"].includes(r)) { setPending(r); return; }
         setPending(null); apply(r, "-");
       }}>
         <option value="">Super admin (me)</option>
         {VIEW_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>
       {needsFlat && (
-        <input className="view-flat" placeholder="Flat e.g. A-103" value={flat} onChange={e => setFlat(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter" && flat.trim()) apply(shown, flat.trim()); }} onBlur={() => flat.trim() && apply(shown, flat.trim())} />
+        <select className="view-flat" value={flat} aria-label="Flat to view"
+          onChange={e => { setFlat(e.target.value); if (e.target.value) apply(shown, e.target.value); }}>
+          <option value="">{flats === null ? "Loading flats…" : flats.length ? "Choose a flat…" : "No flats in the society list yet"}</option>
+          {(flats || []).map(f => <option key={f.flat} value={f.flat}>{f.flat}{f.block || f.floor ? ` · ${[f.block, f.floor].filter(Boolean).join(", ")}` : ""}</option>)}
+        </select>
       )}
     </label>
   );

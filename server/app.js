@@ -72,7 +72,9 @@ async function currentUser(req) {
   // the role and flat change for this request only, so the screen and the server both show what that role sees.
   const viewRole = req.headers["x-view-role"];
   if (user.role === "super_admin" && viewRole && viewRole !== "super_admin" && A.LIVE_ROLE_IDS.includes(String(viewRole))) {
-    const viewFlat = String(req.headers["x-view-flat"] || "-").slice(0, 20);
+    // The flat must be one in the society's registry. Anything else shows as no flat.
+    const asked = flatKey(req.headers["x-view-flat"]);
+    const viewFlat = asked && registryFlat(db, asked) ? asked : "-";
     const role = String(viewRole);
     return { ...user, realRole: "super_admin", role, flat: viewFlat, viewingAs: true, perms: A.effectivePerms(role, db.secretaryPerms) };
   }
@@ -1554,4 +1556,12 @@ app.post("/api/property/switch", wrap(async (req, res) => {
   if (!owned) return res.status(403).json({ error: "That flat is not on your account." });
   me.flat = flat;
   await saveDB(db); res.json({ ok: true, flat });
+}));
+
+// Super admin only, also while viewing as someone else: every flat in the registry, for the "View as" picker.
+app.get("/api/view-as/flats", wrap(async (req, res) => {
+  if ((req.user.realRole || req.user.role) !== "super_admin") return res.status(403).json({ error: "Only the super admin can view as another role." });
+  const db = await loadDB();
+  res.json({ flats: (db.flats || []).filter(f => f.flat).map(f => ({ flat: f.flat, block: blockName(db, f), floor: floorLabel(db, f) }))
+    .sort((a, b) => String(a.flat).localeCompare(String(b.flat), undefined, { numeric: true })) });
 }));

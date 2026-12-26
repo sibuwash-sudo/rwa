@@ -73,6 +73,7 @@ export const api = {
   showOwnerRecords: (id) => req(`/api/owner-records/${id}/show`, { method: "POST", body: "{}" }),
   ownerPreview: () => req("/api/owner-preview"),
   propertyChoices: () => req("/api/property/choices"),
+  viewAsFlats: () => req("/api/view-as/flats"),
   propertyLookup: (flat) => req(`/api/property/lookup?flat=${encodeURIComponent(flat)}`),
   addProperty: (b) => req("/api/property/requests", { method: "POST", body: JSON.stringify(b) }),
   propertyRequests: () => req("/api/property/requests"),

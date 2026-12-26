@@ -827,3 +827,19 @@ test("add property: flat must be in the registry (else committee contacts); bloc
   assert.equal((await jp.go("POST", "/api/property/switch", { flat: "A-101" })).status, 403, "only flats on the account");
   assert.equal((await committee.req("GET", "/api/property/choices")).status, 403, "the committee does not add properties");
 });
+
+test("view as: the super admin picks a flat from the registry; an unknown flat is ignored; the flat list is for the super admin only", async () => {
+  const j = jar();
+  await googleSignIn(j, "super-admin");
+  const cookie = Object.entries(j.cookies).map(([k, v]) => `${k}=${v}`).join("; ");
+  const list = await fetch(base + "/api/view-as/flats", { headers: { Cookie: cookie, "X-View-Role": "owner", "X-View-Flat": "A-103" } });
+  const flats = await list.json();
+  assert.equal(list.status, 200, "still the full list while viewing as an owner");
+  assert.ok(flats.flats.some(f => f.flat === "D-1101"), "every registry flat is listed");
+  const known = await fetch(base + "/api/auth/me", { headers: { Cookie: cookie, "X-View-Role": "owner", "X-View-Flat": "D-1101" } });
+  assert.equal((await known.json()).user.flat, "D-1101");
+  const unknown = await fetch(base + "/api/auth/me", { headers: { Cookie: cookie, "X-View-Role": "owner", "X-View-Flat": "ZZ-404" } });
+  assert.equal((await unknown.json()).user.flat, "-", "a flat that is not in the registry is ignored");
+  const committee = await login(...USERS.committee);
+  assert.equal((await committee.req("GET", "/api/view-as/flats")).status, 403);
+});
