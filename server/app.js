@@ -1189,7 +1189,7 @@ app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, re
   const db = await loadDB();
   const all = db.dues || [];
   const today = todayIST();
-  const withCharges = (list) => list.map(d => ({ ...d, ...dueCharges(db, d, today) }));
+  const withCharges = (list) => list.map(d => ({ ...d, amount: chargeOf(db, d).amount, gst: chargeOf(db, d).gst, ...dueCharges(db, d, today) }));
   if (isAdmin(req.user)) return res.json(withCharges(all));
   // Owners and family members see the dues of every flat on their account, not only the main flat.
   const keys = accountFlatKeys(db, req.user.id);
@@ -1198,7 +1198,7 @@ app.get("/api/dues", need("dues.read.all", "dues.read.own"), wrap(async (req, re
 // Issues a statement: its number in the yearly register (April to March), a fingerprint of its figures, and a signed
 // token for the QR code. The token carries the owner-visible total only, never the platform charge, so the public
 // check page cannot reveal it.
-function issueStatement(db, rows, society, user) {
+function issueStatement(db, rows, society, user, opts = {}) {
   const issued = new Date().toISOString();
   const flatList = [...new Set(rows.map(r => r.flat))];
   const total = rows.reduce((t, r) => t + r.payable, 0);
@@ -1210,8 +1210,9 @@ function issueStatement(db, rows, society, user) {
   const fingerprint = require("crypto").createHash("sha256")
     .update(JSON.stringify(rows.map(r => [r.id, r.flat, r.month, r.amount, r.paid, r.balance, r.penalty, r.status]))).digest("hex").slice(0, 16).toUpperCase();
   db.statements.push({ no: stmtNo, fy, seq, issuedTo: user?.username || user?.id || "", flats: flatList, total, issued, fingerprint });
-  const verifyToken = A.signRecord({ n: stmtNo, s: society, t: total, i: issued, f: flatList.join(","), p: fingerprint });
-  return { flatList, total, issued, stmtNo, fingerprint, verifyToken };
+  const shown = opts.total ?? total;
+  const verifyToken = A.signRecord({ n: stmtNo, s: society, t: shown, i: issued, f: flatList.join(","), p: fingerprint, ...(opts.platform ? { k: "p" } : {}) });
+  return { flatList, total: shown, issued, stmtNo, fingerprint, verifyToken };
 }
 // Complete report for the owner's download: every due of every flat on the account, paid or not, with receipts.
 app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
@@ -1242,7 +1243,7 @@ app.get("/api/report-verify", wrap(async (req, res) => {
     ? `<h1 class="ok">Genuine statement</h1><p>This statement was issued by RWA Sewa and has not been changed.</p>
        <table><tr><td>Society</td><td>${htmlEsc(d.s)}</td></tr><tr><td>Statement no.</td><td>${htmlEsc(d.n)}</td></tr>
        <tr><td>Issued</td><td>${htmlEsc(new Date(d.i).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }))} IST</td></tr>
-       <tr><td>Total due on statement</td><td>${htmlEsc(money(d.t))}</td></tr>
+       ${d.k === "p" ? "" : `<tr><td>Total due on statement</td><td>${htmlEsc(money(d.t))}</td></tr>`}
        <tr><td>Flats</td><td>${htmlEsc(d.f)}</td></tr>${d.p ? `<tr><td>Fingerprint</td><td>${htmlEsc(d.p)}</td></tr>` : ""}</table>`
     : `<h1 class="bad">Not genuine</h1><p>This code does not match any statement issued by RWA Sewa. The statement may have been altered or copied.</p>`;
   res.set("Content-Type", "text/html; charset=utf-8");
@@ -1299,12 +1300,15 @@ app.get("/api/platform-report", need("societies.manage"), wrap(async (req, res) 
   const society = soc.name || "";
   const pct = Number(soc.platformPercent) || 0;
   const keys = [...new Set((db.flats || []).map(f => flatKey(f.flat)).filter(Boolean))];
-  const rows = reportRowsFor(db, keys, "", society).map(r => {
-    const platform = Math.round(r.amount * pct / 100);
-    return { ...r, platform, platformGst: r.gst > 0 ? Math.round(platform * gstRateOf(db) / 100) : 0 };
+  const ownerRows = reportRowsFor(db, keys, "", society);
+  const rows = ownerRows.map(r => {
+    const platform = r.balance > 0 ? Math.round(r.amount * pct / 100) : 0;
+    return { ...r, platform, platformGst: platform && r.gst > 0 ? Math.round(platform * gstRateOf(db) / 100) : 0 };
   });
+  // Everything this report asks for: the owner-visible payable plus the platform charge on the unpaid dues.
+  const shownTotal = rows.reduce((t, r) => t + r.payable + r.platform + r.platformGst, 0);
   // Same statement number, fingerprint and QR as the owner's statement. The QR shows only the owner-visible total.
-  const st = issueStatement(db, rows, society, req.user);
+  const st = issueStatement(db, rows, society, req.user, { total: shownTotal, platform: true });
   await saveDB(db);
   res.json({ society, generatedAt: st.issued, rows, platform: true, platformPercent: pct, gstRate: gstRateOf(db), terms: allTerms(db),
     verifyToken: st.verifyToken, statement: { no: st.stmtNo, issued: st.issued, owner: req.user.name || "", total: st.total, flats: st.flatList, fingerprint: st.fingerprint, validDays: 30, upiId: "" },
@@ -1564,7 +1568,7 @@ function dueLedger(db, d, today = todayIST()) {
   const pays = (db.payments || [])
     .filter(p => p.dueId === d.id && p.paidOn && p.paidOn <= today)
     .sort((a, b) => String(a.paidOn).localeCompare(String(b.paidOn)) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
-  let principal = Math.max(0, Number(d.amount || 0)), penalty = 0, penaltyAccrued = 0, penaltyPaid = 0, principalPaid = 0, paid = 0, i = 0;
+  let principal = Math.max(0, chargeOf(db, d).amount), penalty = 0, penaltyAccrued = 0, penaltyPaid = 0, principalPaid = 0, paid = 0, i = 0;
   const settle = (amount) => {
     paid += amount;
     const toPenalty = Math.min(amount, penalty); penalty -= toPenalty; penaltyPaid += toPenalty;
@@ -1605,9 +1609,8 @@ function reportRowsFor(db, keys, mainKey, society) {
     const terms = termsFor(db, category);
     for (const d of (db.dues || []).filter(x => flatKey(x.flat) === key)) {
       const led = dueLedger(db, d, today);
-      const amount = Number(d.amount || 0);
-      const base = d.base != null ? Number(d.base) : amount;
-      const gst = d.base != null ? Number(d.gst || 0) : 0;
+      const ch = chargeOf(db, d);
+      const amount = ch.amount, base = ch.base, gst = ch.gst;
       rows.push({ id: d.id, society, flat, block: reg ? blockName(db, reg) : "", main: key === mainKey, category, month: d.month || "",
         issuedOn: d.issuedOn || "", dueDate: payByOf(d), base, gst, amount, paid: led.paid, balance: led.balance, penalty: led.penalty, payable: led.payable,
         status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
@@ -1687,6 +1690,26 @@ function payByOf(d) {
   const m = /^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})$/.exec(String(d?.month || "").trim());
   const mi = m ? MONTH_ABBR.indexOf(m[1].toLowerCase()) : -1;
   return mi >= 0 ? `${m[2]}-${String(mi + 1).padStart(2, "0")}-15` : "";
+}
+// The issue date of a due: stored, or the 1st of its month (e.g. "Nov 2026" -> 2026-11-01).
+function issueDateOf(d) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(d?.issuedOn || ""))) return d.issuedOn;
+  const m = /^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})$/.exec(String(d?.month || "").trim());
+  const mi = m ? MONTH_ABBR.indexOf(m[1].toLowerCase()) : -1;
+  return mi >= 0 ? `${m[2]}-${String(mi + 1).padStart(2, "0")}-01` : "";
+}
+// The charge of a due: base, GST and the amount payable before any penalty. A due stores its split when it is issued.
+// A due without a split (issued before the category's GST was set, or added by hand) takes its amount as the base, and
+// GST is added when its category has GST and it was issued on or after the GST registration date. A due already marked
+// Paid keeps the amount it was paid at.
+function chargeOf(db, d) {
+  if (d.base != null) return { base: Number(d.base), gst: Number(d.gst || 0), gstRate: Number(d.gstRate || 0), amount: Number(d.amount || 0) };
+  const base = Number(d.amount || 0);
+  const reg = (db.flats || []).find(f => flatKey(f.flat) === flatKey(d.flat));
+  const rate = gstRateOf(db), gstFrom = currentSocietyRecord(db)?.gstFrom || "", issued = issueDateOf(d);
+  const applies = termsFor(db, reg ? flatCategory(db, reg) : "").gst && rate > 0 && !!gstFrom && !!issued && issued >= gstFrom && d.status !== "Paid";
+  const gst = applies ? Math.round(base * rate / 100) : 0;
+  return { base, gst, gstRate: gst ? rate : 0, amount: base + gst };
 }
 const monthLabelOf = (iso) => new Date(iso + "T00:00:00Z").toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 // Creates this month's maintenance due for each flat whose category has a rate. Idempotent: a flat that already has

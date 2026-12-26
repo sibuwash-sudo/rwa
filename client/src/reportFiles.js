@@ -16,7 +16,8 @@ export function pendencySummary(rows) {
   const from = dates[0] || "", to = dates[dates.length - 1] || "";
   const flats = new Set(open.map(r => r.flat)).size;
   return {
-    total: open.reduce((t, r) => t + Number(r.payable ?? r.balance ?? 0), 0),
+    // The platform charge (platform report only) is added to each unpaid due, with its GST.
+    total: open.reduce((t, r) => t + Number(r.payable ?? r.balance ?? 0) + Number(r.platform || 0) + Number(r.platformGst || 0), 0),
     count: open.length,
     flats,
     from, to,
@@ -99,7 +100,7 @@ export function buildXlsx(rep) {
   const terms = [["RWA Sewa — Charges applied"], ["Society", rep.society || ""], ["GST rate", `${rep.gstRate || 0}%`],
     ["Dues issued on", "1st of each month"], ["Pay by", "15th of each month"], [],
     ["Category", "Penalty on delay", "GST"], ...termsRows(rep)];
-  if (platform) terms.push([], ["Platform charge", `${rep.platformPercent || 0}% of the base amount, with GST where enabled`, `Total ${detail.sum.platform + detail.sum.platformGst}`]);
+  if (platform) terms.push([], ["Platform charge", `${rep.platformPercent || 0}% of each unpaid due, including its GST; GST on the charge where the due has GST`, `Total ${detail.sum.platform + detail.sum.platformGst}`]);
   const tws = XLSX.utils.aoa_to_sheet(terms);
   tws["!cols"] = [16, 80, 20].map(w => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, tws, "Charges");
@@ -321,7 +322,7 @@ export async function buildPdf(rep) {
   });
   if (rep.platform) {
     doc.setFont(F, "normal"); doc.setFontSize(8); doc.setTextColor(...INK);
-    doc.text(`Platform charge: ${rep.platformPercent || 0}% of the base amount, with GST where enabled. Total ${money(det.sum.platform + det.sum.platformGst)}.`, M, doc.lastAutoTable.finalY + 6, { maxWidth: RIGHT - M });
+    doc.text(`Platform charge: ${rep.platformPercent || 0}% of each unpaid due, including its GST; GST on the charge where the due has GST. Total ${money(det.sum.platform + det.sum.platformGst)}.`, M, doc.lastAutoTable.finalY + 6, { maxWidth: RIGHT - M });
   }
   doc.setFont(F, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
   const noteY = doc.lastAutoTable.finalY + (rep.platform ? 11 : 6);
