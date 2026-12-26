@@ -1202,7 +1202,7 @@ app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
     for (const d of (db.dues || []).filter(x => flatKey(x.flat) === key)) {
       const paid = duePaid(db, d.id);
       const amount = Number(d.amount || 0);
-      rows.push({ id: d.id, society, flat, main: key === main, category, month: d.month || "", dueDate: d.dueDate || "", amount, paid, balance: Math.max(0, amount - paid), status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
+      rows.push({ id: d.id, society, flat, block: reg ? blockName(db, reg) : "", main: key === main, category, month: d.month || "", dueDate: d.dueDate || "", amount, paid, balance: Math.max(0, amount - paid), status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
     }
   }
   rows.sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat) || String(a.dueDate).localeCompare(String(b.dueDate)));
@@ -1224,7 +1224,7 @@ app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => 
       })
       .filter(d => d.balance > 0)
       .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
-    return { flat: reg?.flat || key.toUpperCase(), society, category: reg ? flatCategory(db, reg) : "", main: key === main, dues };
+    return { flat: reg?.flat || key.toUpperCase(), society, block: reg ? blockName(db, reg) : "", category: reg ? flatCategory(db, reg) : "", main: key === main, dues };
   }).sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
   res.json({ society, flats, multi: flats.length > 1, total: flats.reduce((t, f) => t + f.dues.reduce((s, d) => s + d.balance, 0), 0) });
 }));
