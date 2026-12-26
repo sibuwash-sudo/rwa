@@ -1475,7 +1475,12 @@ const propertyAccount = (u) => (u && u.role !== "rwa_admin" && u.role !== "super
 const blockName = (db, f) => (db.blocks || []).find(b => b.id === f.blockId)?.name || "";
 const floorLabel = (db, f) => (db.floors || []).find(x => x.id === f.floorId)?.label || "";
 const typeName = (db, f) => (db.flatTypes || []).find(t => t.id === f.typeId)?.name || f.config || "";
-const societyNames = (db) => [db.society?.name].filter(Boolean);
+// Society names from the societies list; the old single-society record is the fallback.
+const societyNames = (db) => {
+  const names = (db.societies || []).map(s => String(s.name || "").trim()).filter(Boolean);
+  if (!names.length && db.society?.name) names.push(db.society.name);
+  return [...new Set(names)];
+};
 const committeeContacts = (db) => (db.users || [])
   .filter(u => (u.role === "rwa_admin" || u.role === "super_admin") && u.active !== false)
   .map(u => ({ name: u.name, phone: u.phone || "", email: u.email || "" }))

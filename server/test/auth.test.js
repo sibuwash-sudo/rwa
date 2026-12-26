@@ -791,7 +791,7 @@ test("add property: flat must be in the registry (else committee contacts); bloc
   const choices = await jp.go("GET", "/api/property/choices");
   assert.equal(choices.status, 200);
   assert.ok(choices.data.flats.includes("D-1101"), "dropdown lists flats the society added");
-  assert.equal(choices.data.societies.length, 1);
+  assert.ok(choices.data.societies.length >= 1 && choices.data.societies.every(n => n.trim()), "every society has a name");
   const found = await jp.go("GET", "/api/property/lookup?flat=d-1101");
   assert.equal(found.data.found, true);
   assert.equal(found.data.flat, "D-1101");
@@ -844,4 +844,16 @@ test("view as: the super admin picks a flat from the registry; an unknown flat i
   assert.equal((await unknown.json()).user.flat, "-", "a flat that is not in the registry is ignored");
   const committee = await login(...USERS.committee);
   assert.equal((await committee.req("GET", "/api/view-as/flats")).status, 403);
+});
+
+test("add property: the society dropdown lists every society the super admin has added", async () => {
+  const admin = jar();
+  await googleSignIn(admin, "super-admin");
+  const made = await admin.go("POST", "/api/societies", { name: "Sector 9 Park", area: "Narela", towers: 1, flats: 10, chairpersons: [] });
+  assert.equal(made.status, 201);
+  const member = jar();
+  await googleSignIn(member, "property-user");
+  const choices = await member.go("GET", "/api/property/choices");
+  assert.ok(choices.data.societies.includes("Sector 9 Park"), "new society is in the dropdown");
+  assert.ok(choices.data.societies.length >= 2, "all societies, not only the first");
 });
