@@ -17,7 +17,7 @@ export function getDemo() { return localStorage.getItem(DEMO_KEY) === "1"; }
 export function setDemo(on) { if (on) localStorage.setItem(DEMO_KEY, "1"); else localStorage.removeItem(DEMO_KEY); }
 async function req(path, options = {}) {
   const view = getViewAs();
-  const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": view.flat || "-" } : {};
+  const viewHeaders = view ? { "X-View-Role": view.role, "X-View-Flat": encodeURIComponent(view.flat || "-") } : {};
   const demoHeaders = getDemo() ? { "X-Data-Mode": "demo" } : {};
   const res = await fetch(BASE + path, {
     credentials: "same-origin",
@@ -73,6 +73,7 @@ export const api = {
   showOwnerRecords: (id) => req(`/api/owner-records/${id}/show`, { method: "POST", body: "{}" }),
   ownerPreview: () => req("/api/owner-preview"),
   propertyChoices: () => req("/api/property/choices"),
+  viewAsFlats: () => req("/api/view-as/flats"),
   propertyLookup: (flat) => req(`/api/property/lookup?flat=${encodeURIComponent(flat)}`),
   addProperty: (b) => req("/api/property/requests", { method: "POST", body: JSON.stringify(b) }),
   propertyRequests: () => req("/api/property/requests"),
