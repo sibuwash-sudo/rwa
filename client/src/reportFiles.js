@@ -135,6 +135,26 @@ async function qrDataUrl(text) {
 
 // Portrait statement in invoice style: letterhead, GSTIN/PAN/TAN and registration numbers, bill to,
 // summary by flat, detail of every due, totals in words, President's signature space, QR code, PENDING watermark.
+// Embedded DejaVu Sans (subset with the ₹ sign) from /fonts. Returns the family to use; Helvetica if the fonts cannot load.
+async function loadPdfFonts(doc) {
+  try {
+    const toBase64 = (buf) => {
+      const bytes = new Uint8Array(buf); let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    };
+    for (const [file, style] of [["DejaVuSans.ttf", "normal"], ["DejaVuSans-Bold.ttf", "bold"]]) {
+      const r = await fetch(`/fonts/${file}`);
+      if (!r.ok) throw new Error(`font ${file}: ${r.status}`);
+      doc.addFileToVFS(file, toBase64(await r.arrayBuffer()));
+      doc.addFont(file, "DejaVu", style);
+    }
+    return "DejaVu";
+  } catch {
+    return "helvetica";
+  }
+}
+
 export async function buildPdf(rep) {
   const s = pendencySummary(rep.rows);
   const flats = flatSummary(rep.rows);
@@ -143,9 +163,11 @@ export async function buildPdf(rep) {
   const hasDueDate = rep.rows.some(r => r.dueDate);
   const hasReceipt = rep.rows.some(r => r.receiptNo);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const F = await loadPdfFonts(doc);
+  const SYM = F === "DejaVu" ? "₹" : "Rs.";
   const W = 210, M = 14, RIGHT = W - M;
   const TEAL = [15, 118, 110], INK = [20, 30, 30], MUTED = [90, 107, 104];
-  const money = (n) => `Rs. ${inr(n)}`;
+  const money = (n) => `${SYM} ${inr(n)}`;
   const dash = (v) => (v && String(v).trim()) || "—";
   const issuedDate = dayMonthYear(String(st.issued || rep.generatedAt || "").slice(0, 10));
 
@@ -155,16 +177,16 @@ export async function buildPdf(rep) {
   const logo = await logoDataUrl();
   if (logo) doc.addImage(logo, "PNG", M + 2.5, 8.5, 17, 17);
   doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(15);
+  doc.setFont(F, "bold"); doc.setFontSize(15);
   doc.text(soc.name || rep.society || "Society", 41, 13);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+  doc.setFont(F, "normal"); doc.setFontSize(8.5);
   const addr = [soc.addressLine, soc.locality, [soc.city, soc.state, soc.pincode].filter(Boolean).join(", ")].filter(Boolean).join(", ");
   if (addr) doc.text(addr, 41, 18.5, { maxWidth: 110 });
   const contact = [soc.officePhone && `Ph: ${soc.officePhone}`, soc.officeEmail].filter(Boolean).join("  ·  ");
   if (contact) doc.text(contact, 41, 26);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+  doc.setFont(F, "bold"); doc.setFontSize(13);
   doc.text("STATEMENT OF DUES", RIGHT, 13, { align: "right" });
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+  doc.setFont(F, "normal"); doc.setFontSize(9);
   doc.text(`No. ${st.no || "—"}`, RIGHT, 19, { align: "right" });
   doc.text(`Date: ${issuedDate}`, RIGHT, 24, { align: "right" });
   doc.setFontSize(8); doc.text(`Valid for ${st.validDays || 30} days from issue`, RIGHT, 29, { align: "right" });
@@ -179,14 +201,17 @@ export async function buildPdf(rep) {
   reg.forEach(([k, v], i) => {
     const col = i % 3, row = Math.floor(i / 3);
     const x = M + 4 + col * 62, y = 45 + row * 8;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(k.toUpperCase(), x, y);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...INK); doc.text(v, x + 26, y);
+    doc.setFont(F, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(k.toUpperCase(), x, y);
+    // Shrink long values (such as a UPI ID) so they stay inside the box.
+    let fs = 9; doc.setFont(F, "bold"); doc.setFontSize(fs);
+    while (doc.getTextWidth(v) > 26 && fs > 6) { fs -= 0.5; doc.setFontSize(fs); }
+    doc.setTextColor(...INK); doc.text(v, x + 26, y);
   });
 
   // Bill to and totals
-  doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text("BILLED TO", M, 66);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(dash(st.owner), M, 72);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+  doc.setFont(F, "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text("BILLED TO", M, 66);
+  doc.setFont(F, "bold"); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(dash(st.owner), M, 72);
+  doc.setFont(F, "normal"); doc.setFontSize(9);
   doc.text(`Flats: ${st.flats && st.flats.length ? st.flats.join(", ") : "—"}`, M, 78);
   doc.text(`Pending period: ${s.period || "No dues pending"}`, M, 83);
 
@@ -196,21 +221,19 @@ export async function buildPdf(rep) {
     const note = encodeURIComponent(`RWA maintenance ${st.no || ""}`.trim()).slice(0, 80);
     const link = `upi://pay?pa=${encodeURIComponent(st.upiId)}&pn=${payee}&am=${Number(s.total).toFixed(2)}&cu=INR&tn=${note}`;
     const payQr = await qrDataUrl(link);
-    doc.addImage(payQr, "PNG", 84, 60, 26, 26);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(7); doc.setTextColor(...INK);
-    doc.text(`Scan to pay Rs. ${s.total}`, 84, 89);
-    doc.setFont("helvetica", "normal"); doc.setTextColor(...MUTED);
-    doc.text("Any UPI app", 84, 92);
+    doc.addImage(payQr, "PNG", 84, 58, 23, 23);
+    doc.setFont(F, "bold"); doc.setFontSize(7); doc.setTextColor(...INK);
+    doc.text(`Scan to pay ${SYM} ${s.total}`, 84, 84);
   }
 
   doc.setFillColor(232, 242, 240); doc.roundedRect(118, 60, RIGHT - 118, 26, 2, 2, "F");
-  doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text("TOTAL DUE", 124, 66);
+  doc.setFont(F, "bold"); doc.setFontSize(7.5); doc.setTextColor(...TEAL); doc.text("TOTAL DUE", 124, 66);
   doc.setFontSize(17); doc.setTextColor(...INK); doc.text(money(s.total), RIGHT - 4, 82, { align: "right" });
-  doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  doc.setFont(F, "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
   doc.text(`${s.count} ${s.count === 1 ? "due" : "dues"} · ${flats.length} ${flats.length === 1 ? "flat" : "flats"}`, RIGHT - 4, 73, { align: "right" });
 
-  const headStyle = { fillColor: TEAL, textColor: 255, fontStyle: "bold" };
-  const bodyStyle = { fontSize: 8.5, cellPadding: 2, textColor: INK };
+  const headStyle = { fillColor: TEAL, textColor: 255, fontStyle: "bold", font: F };
+  const bodyStyle = { fontSize: 8.5, cellPadding: 2, textColor: INK, font: F };
   autoTable(doc, {
     startY: 92,
     head: [["Flat No.", "Block", "Category", "Due duration", "Total due"]],
@@ -228,7 +251,7 @@ export async function buildPdf(rep) {
   const numCols = {};
   const idxAmt = detailHead.indexOf("Amount"), idxPaid = detailHead.indexOf("Paid"), idxBal = detailHead.indexOf("Balance");
   numCols[idxAmt] = { halign: "right" }; numCols[idxPaid] = { halign: "right" }; numCols[idxBal] = { halign: "right", fontStyle: "bold" };
-  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...TEAL);
+  doc.setFont(F, "bold"); doc.setFontSize(10); doc.setTextColor(...TEAL);
   doc.text("Dues detail", M, doc.lastAutoTable.finalY + 9);
   autoTable(doc, {
     startY: doc.lastAutoTable.finalY + 12,
@@ -245,12 +268,12 @@ export async function buildPdf(rep) {
   // Amount in words and the signature block
   let y = doc.lastAutoTable.finalY + 8;
   if (y > 282 - 60) { doc.addPage(); y = 20; }
-  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+  doc.setFont(F, "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
   doc.text("Amount in words:", M, y);
-  doc.setFont("helvetica", "italic"); doc.setFontSize(9);
+  doc.setFont(F, "normal"); doc.setFontSize(9);
   doc.text(amountInWords(s.total), M, y + 5, { maxWidth: RIGHT - M });
   if (st.upiId) {
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+    doc.setFont(F, "normal"); doc.setFontSize(8.5); doc.setTextColor(...INK);
     doc.text(`Pay by UPI to ${st.upiId} (${soc.name || "Society"}). Quote ${st.no} with your payment.`, M, y + 11, { maxWidth: RIGHT - M });
   }
 
@@ -258,16 +281,16 @@ export async function buildPdf(rep) {
   const qr = st.no && rep.verifyToken ? await qrDataUrl(`${window.location.origin}/api/report-verify?t=${rep.verifyToken}`) : null;
   if (qr) {
     doc.addImage(qr, "PNG", M, y, 32, 32);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+    doc.setFont(F, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
     doc.text("Scan to verify this statement.", M, y + 36);
     doc.text(`Statement no. ${st.no}`, M, y + 40);
   }
   const sigX = 120;
   doc.setDrawColor(...INK); doc.setLineWidth(0.3);
   doc.line(sigX, y + 26, RIGHT, y + 26);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...INK);
+  doc.setFont(F, "bold"); doc.setFontSize(9); doc.setTextColor(...INK);
   doc.text("President, RWA", sigX, y + 31);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  doc.setFont(F, "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
   doc.text(`${soc.name || rep.society || "Residents' Welfare Association"}`, sigX, y + 35, { maxWidth: RIGHT - sigX });
   doc.text("Name: ______________________     Date: ____________", sigX, y + 41);
   doc.text("Signature and official seal", sigX, y + 48);
@@ -279,7 +302,7 @@ export async function buildPdf(rep) {
     if (s.total > 0) {
       doc.saveGraphicsState();
       doc.setGState(new doc.GState({ opacity: 0.09 }));
-      doc.setFont("helvetica", "bold"); doc.setFontSize(96); doc.setTextColor(200, 40, 40);
+      doc.setFont(F, "bold"); doc.setFontSize(96); doc.setTextColor(200, 40, 40);
       // Text is drawn from its left end, so start it half its length back from the page centre:
       // the rotated word then sits in the middle of the page.
       const angle = 40, rad = angle * Math.PI / 180, len = doc.getTextWidth("PENDING");
@@ -287,7 +310,7 @@ export async function buildPdf(rep) {
       doc.restoreGraphicsState();
     }
     doc.setDrawColor(...TEAL); doc.setLineWidth(0.4); doc.line(M, 284, RIGHT, 284);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+    doc.setFont(F, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
     doc.text(`Computer-generated statement${st.no ? ` · ${st.no}` : ""}${st.fingerprint ? ` · Fingerprint ${st.fingerprint}` : ""}. Verify with the QR code.`, M, 288);
     doc.text(`Page ${p} of ${pages}`, RIGHT, 288, { align: "right" });
   }
