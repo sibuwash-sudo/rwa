@@ -250,6 +250,16 @@ export default function FlatSetup({ onError }) {
                   {types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </div>
+              <div className="setup-row">
+                <label className="setup-field">Allotment date
+                  <input type="date" value={f.allotmentDate || ""} aria-label={`Allotment date of ${f.flat}`}
+                    onChange={e => run(() => api.setFlatDates(f.id, { allotmentDate: e.target.value, possessionDate: f.possessionDate || "" }), `${f.flat} allotment date saved.`)} />
+                </label>
+                <label className="setup-field">Possession date
+                  <input type="date" value={f.possessionDate || ""} min={f.allotmentDate || undefined} aria-label={`Possession date of ${f.flat}`}
+                    onChange={e => run(() => api.setFlatDates(f.id, { allotmentDate: f.allotmentDate || "", possessionDate: e.target.value }), `${f.flat} possession date saved.`)} />
+                </label>
+              </div>
             </div>
           );
         })}
