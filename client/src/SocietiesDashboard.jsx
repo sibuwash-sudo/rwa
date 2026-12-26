@@ -16,6 +16,17 @@ const EMPTY = {
 const EMPTY_CHAIR = { id: "", title: "Chairman", name: "", phone: "", email: "" };
 const inr = (n) => (n === null || n === undefined || n === "" ? "" : "₹" + Number(n).toLocaleString("en-IN"));
 
+// One labelled value in a society profile. Missing values show as a muted "Not recorded".
+function Info({ label, value }) {
+  const empty = value === null || value === undefined || value === "" || value === false;
+  return (
+    <div className="profile-row">
+      <span className="profile-label">{label}</span>
+      <span className={empty ? "profile-value muted" : "profile-value"}>{empty ? "Not recorded" : value}</span>
+    </div>
+  );
+}
+
 function Field({ label, children, wide }) {
   return <label className={wide ? "wide" : ""}>{label}{children}</label>;
 }
@@ -87,34 +98,70 @@ export default function SocietiesDashboard({ onError, view = "list" }) {
         <h2>Societies</h2>
         <p className="sub">Full profile of each society. Mobile numbers are masked. Location is used to match services to residents near them.</p>
         {list && list.length > 0 ? list.map(s => (
-          <div className="item" key={s.id}>
-            <div className="item-head">
-              <h3>{s.name} {s.type && <span className="pill open">{s.type}</span>}</h3>
+          <article className="profile" key={s.id}>
+            <header className="profile-head">
+              <div>
+                <h3>{s.name}</h3>
+                <div className="profile-sub">{[s.area, s.city].filter(Boolean).join(", ")}{s.type ? ` · ${s.type}` : ""}</div>
+              </div>
               <button type="button" className="btn small secondary" onClick={() => edit(s)}>Edit</button>
+            </header>
+
+            <div className="profile-grid">
+              <section className="profile-section">
+                <h4>Address and location</h4>
+                <Info label="Address" value={[s.addressLine, s.locality, s.area, s.city, s.state, s.pincode && `PIN ${s.pincode}`].filter(Boolean).join(", ")} />
+                <Info label="Landmark" value={s.landmark} />
+                <Info label="Nearest metro" value={s.nearestMetro} />
+                <Info label="Map location" value={s.latitude != null ? `${Number(s.latitude).toFixed(5)}, ${Number(s.longitude).toFixed(5)}` : ""} />
+              </section>
+
+              <section className="profile-section">
+                <h4>Society</h4>
+                <Info label="Towers" value={s.towers ? String(s.towers) : ""} />
+                <Info label="Flats" value={s.flats ? String(s.flats) : ""} />
+                <Info label="Year built" value={s.yearBuilt ? String(s.yearBuilt) : ""} />
+                <Info label="Registration no." value={s.registrationNo} />
+                <Info label="RWA registration no." value={s.rwaRegistrationNo} />
+                <Info label="GSTIN" value={s.gstNo} />
+              </section>
+
+              <section className="profile-section">
+                <h4>Contact and maintenance</h4>
+                <Info label="Maintenance per month" value={s.maintenanceMonthly != null && s.maintenanceMonthly !== "" ? inr(s.maintenanceMonthly) : ""} />
+                <Info label="Office phone" value={s.officePhone} />
+                <Info label="Office email" value={s.officeEmail} />
+                <Info label="Website" value={s.website} />
+              </section>
             </div>
-            <div className="meta">{[s.addressLine, s.locality, s.area, s.city, s.state, s.pincode && `PIN ${s.pincode}`].filter(Boolean).join(" · ")}</div>
-            <div className="meta">
-              {s.latitude != null ? `Location ${Number(s.latitude).toFixed(5)}, ${Number(s.longitude).toFixed(5)}` : "Location not set"}
-              {s.landmark ? ` · Landmark: ${s.landmark}` : ""}{s.nearestMetro ? ` · Metro: ${s.nearestMetro}` : ""}
-            </div>
-            <div className="meta">
-              {s.towers} towers · {s.flats} flats{s.yearBuilt ? ` · Built ${s.yearBuilt}` : ""}
-              {s.maintenanceMonthly != null ? ` · Maintenance ${inr(s.maintenanceMonthly)}/month` : ""}
-            </div>
-            <div className="meta">
-              {s.registrationNo ? `Registration ${s.registrationNo}` : "Registration not recorded"}
-              {s.rwaRegistrationNo ? ` · RWA registration ${s.rwaRegistrationNo}` : ""}{s.gstNo ? ` · GSTIN ${s.gstNo}` : ""}
-            </div>
-            <div className="meta">
-              {[s.officePhone && `Office ${s.officePhone}`, s.officeEmail, s.website].filter(Boolean).join(" · ") || "No office contact recorded"}
-            </div>
-            {s.amenities?.length > 0 && <div className="actions" style={{ flexWrap: "wrap" }}>{s.amenities.map(a => <span className="pill" key={a}>{a}</span>)}</div>}
-            {s.notes && <div className="meta">Notes: {s.notes}</div>}
-            <div className="meta" style={{ marginTop: 6 }}>
-              <b>Office-bearers:</b>{" "}
-              {(s.chairpersons || []).length === 0 ? "None yet" : (s.chairpersons || []).map(c => `${c.title} ${c.name} (${c.phone || "no mobile"})`).join(" · ")}
-            </div>
-          </div>
+
+            {s.amenities?.length > 0 && (
+              <section className="profile-block">
+                <h4>Facilities</h4>
+                <div className="chip-list">{s.amenities.map(a => <span className="pill" key={a}>{a}</span>)}</div>
+              </section>
+            )}
+
+            <section className="profile-block">
+              <h4>Office-bearers</h4>
+              {(s.chairpersons || []).length === 0
+                ? <div className="profile-value muted">None recorded</div>
+                : (
+                  <ul className="profile-list">
+                    {(s.chairpersons || []).map(c => (
+                      <li key={c.id}><b>{c.title}</b> {c.name} <span className="muted">· {c.phone ? `mobile ${c.phone}` : "no mobile"}{c.email ? ` · ${c.email}` : ""}</span></li>
+                    ))}
+                  </ul>
+                )}
+            </section>
+
+            {s.notes && (
+              <section className="profile-block">
+                <h4>Notes</h4>
+                <div className="profile-value">{s.notes}</div>
+              </section>
+            )}
+          </article>
         )) : <div className="empty">{list ? "No societies yet. Add one below." : "Loading…"}</div>}
       </div>
       )}

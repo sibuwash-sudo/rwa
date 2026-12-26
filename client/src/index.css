@@ -438,3 +438,19 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 .soc-section > h3 { margin: 0 0 12px; font-size: 15px; font-weight: 700; color: var(--ink); }
 .chair-block + .chair-block { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .chair-block .actions { margin-top: 8px; }
+
+/* ---------- Society profile cards: labelled sections in a clear grid ---------- */
+.profile { border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; margin-bottom: 14px; background: #fff; }
+.profile-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.profile-head h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); }
+.profile-sub { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 24px; margin-top: 16px; }
+.profile-section h4, .profile-block h4 { margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.profile-block { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.profile-row { display: grid; grid-template-columns: 150px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+.profile-row:last-child { border-bottom: 0; }
+.profile-label { color: var(--muted); font-weight: 600; }
+.profile-value { color: var(--ink); overflow-wrap: anywhere; }
+.profile-value.muted, .muted { color: var(--muted); }
+.profile-list { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }
+@media (max-width: 560px) { .profile-row { grid-template-columns: 1fr; gap: 2px; } }
