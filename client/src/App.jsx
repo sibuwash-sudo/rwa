@@ -243,11 +243,19 @@ export default function App({ me, onLogout }) {
   const [sForm, setSForm] = useState({ name: "", trade: "Electrician", price: "", area: "Dwarka", phone: "" });
   const [fForm, setFForm] = useState({ flat: "", config: "2 BHK", owner: "", ownerPhone: "", occupantType: "Owner", tenant: "-", status: "Owner Occupied", parking: "" });
   const [dForm, setDForm] = useState({ flat: "", resident: "", amount: "", month: "Dec 2026" });
+  const [duesQuery, setDuesQuery] = useState("");
   const [sgForm, setSgForm] = useState({ title: "", by: `${user.name} (${user.flat})`, anonymous: false });
   const [cPhoto, setCPhoto] = useState({ photo: null, gps: null });
   const [dutyForm, setDutyForm] = useState({ staff: user.role === "gig_worker" ? user.name : "", role: "Security Guard", action: "Check-in", photo: null, gps: null });
   const [mForm, setMForm] = useState({ flat: "", holder: "", balance: "" });
   const [reminded, setReminded] = useState(null);
+  // Dues list: search across all dues; without a search, the latest 10 only.
+  const duesTerm = duesQuery.trim().toLowerCase();
+  const duesMatched = duesTerm
+    ? dues.filter(d => [d.flat, d.resident, d.month, d.status, d.receiptNo].some(v => String(v ?? "").toLowerCase().includes(duesTerm)))
+    : dues;
+  const DUES_SHOWN = 10;
+  const duesShown = duesMatched.slice(0, DUES_SHOWN);
 
   return (
     <>
@@ -586,10 +594,15 @@ export default function App({ me, onLogout }) {
                   {flats.length === 0 && <div className="empty">No flats in the registry yet.</div>}
                 </div>}
 
-                {canAny("dues.read.all", "dues.read.own") && <div className="card">
-                  <h2>RWA Dues</h2>
+                {can("dues.read.all") && <div className="card" id="maintenance-rates">
+                  <h2>Maintenance rates</h2>
+                  <p className="sub">Monthly maintenance for each social category. A flat takes the category of its block (set under Flats setup).</p>
+                  <MaintenanceRates canEdit={can("dues.manage")} onError={setError} onChanged={() => api.dues().then(setDues).catch(() => {})} />
+                </div>}
+
+                {canAny("dues.read.all", "dues.read.own") && <div className="card" id="dues-receipts">
+                  <h2>Dues &amp; receipts</h2>
                   <p className="sub">Record monthly dues, collect payment, and issue a receipt — pending &amp; overdue flats are your reminder list.</p>
-                  {can("dues.read.all") && <MaintenanceRates canEdit={can("dues.manage")} onError={setError} onChanged={() => api.dues().then(setDues).catch(() => {})} />}
                   <div className="dues-bar">
                     <span><b>{inr(dues.filter(d => d.status === "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> collected · <b>{inr(dues.filter(d => d.status !== "Paid").reduce((s, d) => s + Number(d.amount || 0), 0))}</b> pending ({dues.filter(d => d.status !== "Paid").length} flats)</span>
                     {admin && <button id="export-csv" type="button" className="btn small secondary" disabled={dues.length === 0} onClick={() => downloadCsv(dues)}>⬇ Export CSV for accounts</button>}
@@ -601,7 +614,12 @@ export default function App({ me, onLogout }) {
                     <input placeholder="Month" value={dForm.month} onChange={e => setDForm({ ...dForm, month: e.target.value })} />
                     <button className="btn" type="submit">Record due</button>
                   </form>}
-                  {dues.map(d => (
+                  <input type="search" className="dues-search" placeholder="Search dues by flat, name, month, status or receipt no." aria-label="Search dues"
+                    value={duesQuery} onChange={e => setDuesQuery(e.target.value)} />
+                  {dues.length > 0 && <div className="meta" style={{ margin: "6px 0 10px" }}>
+                    {duesTerm ? `${duesMatched.length} matching` : `Latest ${Math.min(DUES_SHOWN, dues.length)} of ${dues.length}`}{duesMatched.length > DUES_SHOWN ? ` · showing ${DUES_SHOWN} — search to find others` : ""}
+                  </div>}
+                  {duesShown.map(d => (
                     <div className="item" key={d.id}>
                       <div className="item-head">
                         <h3>Flat {d.flat} — {inr(d.amount)} <span className="meta">· {d.month}</span></h3>
@@ -625,6 +643,7 @@ export default function App({ me, onLogout }) {
                     </div>
                   ))}
                   {dues.length === 0 && <div className="empty">No dues recorded yet.</div>}
+                  {dues.length > 0 && duesMatched.length === 0 && <div className="empty">No dues match “{duesQuery}”.</div>}
                 </div>}
 
                 <ComingSoon name="Suggestion box" />
