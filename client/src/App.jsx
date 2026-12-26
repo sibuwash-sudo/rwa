@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles, { AddUser } from "./UsersRoles.jsx";
 import SocietiesDashboard from "./SocietiesDashboard.jsx";
+import PlatformCharge from "./PlatformCharge.jsx";
 import TopOfficialDashboard from "./TopOfficialDashboard.jsx";
 import SideNav from "./SideNav.jsx";
 import Approvals from "./Approvals.jsx";
@@ -773,6 +774,7 @@ export default function App({ me, onLogout }) {
         {tab === "Add user" && admin && <AddUser onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Flats setup" && can("flats.manage") && <FlatSetup onError={setError} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} view={target.anchor === "add-society" ? "add" : "list"} />}
+        {tab === "Societies" && can("societies.manage") && <PlatformCharge onError={setError} />}
         {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
 
         <footer className="app-footer">

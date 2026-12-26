@@ -1032,3 +1032,57 @@ test("statement: PAN and TAN are checked; the statement carries the society's ta
   assert.match(await page(payload), /Not genuine/, "a code without a signature is refused");
   assert.equal(rep.data.statement.total, rep.data.rows.reduce((t, r) => t + r.balance, 0), "the statement total is the sum of the balances");
 });
+
+test("charges: penalty maths (simple or compound, per day or per month); the committee must give a percentage when penalty is on; GST rate range", async () => {
+  // Load penaltyFor from the server source, so the test checks the code the server runs.
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "app.js"), "utf8");
+  const start = src.indexOf("function penaltyFor(");
+  const end = src.indexOf("\n}\n", start) + 3;
+  const penaltyFor = new Function(`${src.slice(start, end)}; return penaltyFor;`)();
+  const on = (pct, method, period) => ({ penaltyOn: true, penaltyPct: pct, penaltyMethod: method, penaltyPeriod: period, gst: false });
+  assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "month"), "2026-12-15"), 0, "no penalty on the pay-by date");
+  assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "month"), "2026-12-30"), 0, "less than a month late: no monthly penalty yet");
+  assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "month"), "2027-02-20"), 30, "simple, per month: 1.5% a month for 2 months");
+  assert.equal(penaltyFor(1000, "2026-12-15", on(18, "simple", "day"), "2027-02-20"), 33, "simple, per day: 18% a year for 67 days");
+  assert.equal(penaltyFor(1000, "2026-12-15", on(12, "compound", "month"), "2027-02-20"), 20, "compound, per month: 1% a month, 2 months");
+  assert.equal(penaltyFor(1000, "2026-12-15", { ...on(18, "simple", "month"), penaltyOn: false }, "2027-02-20"), 0, "penalty switched off");
+  assert.equal(penaltyFor(0, "2026-12-15", on(18, "simple", "month"), "2027-02-20"), 0, "nothing unpaid, no penalty");
+
+  const committee = await login(...USERS.committee);
+  const noPct = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, terms: { EWS: { penaltyOn: true, penaltyPct: "" } } });
+  assert.equal(noPct.status, 400, "penalty on needs a percentage");
+  assert.match(noPct.data.error, /EWS/);
+  const badGst = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, gstRate: 40 });
+  assert.equal(badGst.status, 400, "GST rate above 28 is refused");
+  const ok = await committee.req("PUT", "/api/maintenance-rates", { rates: { EWS: 500 }, terms: { EWS: { penaltyOn: true, penaltyPct: 18, penaltyMethod: "compound", penaltyPeriod: "day", gst: true } }, gstRate: 18 });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.gstRate, 18);
+  assert.deepEqual({ ...ok.data.terms.EWS }, { penaltyOn: true, penaltyPct: 18, penaltyMethod: "compound", penaltyPeriod: "day", gst: true });
+  assert.equal(ok.data.terms.LIG.penaltyOn, false, "a category left alone stays disabled");
+  const owner = await login(...USERS.owner);
+  assert.equal((await owner.req("PUT", "/api/maintenance-rates", { rates: {} })).status, 403, "owners cannot change the rates");
+});
+
+test("platform charge: only the super admin sets it and sees the platform report; owners and the committee never see it", async () => {
+  const committee = await login(...USERS.committee);
+  const owner = await login(...USERS.owner);
+  const j = jar();
+  await googleSignIn(j, "super-admin");
+  assert.equal((await committee.req("PUT", "/api/platform-charge", { percent: 5 })).status, 403, "committee cannot set the platform charge");
+  assert.equal((await committee.req("GET", "/api/platform-report")).status, 403, "committee cannot open the platform report");
+  assert.equal((await owner.req("GET", "/api/platform-report")).status, 403, "owners cannot open the platform report");
+  const set = await j.go("PUT", "/api/platform-charge", { percent: 5 });
+  assert.equal(set.status, 200, JSON.stringify(set.data));
+  assert.equal(set.data.percent, 5);
+  const rep = await j.go("GET", "/api/platform-report");
+  assert.equal(rep.status, 200);
+  assert.equal(rep.data.platform, true);
+  assert.equal(rep.data.platformPercent, 5);
+  const ownerReport = await owner.req("GET", "/api/my-dues-report");
+  assert.equal(ownerReport.status, 200);
+  assert.equal(JSON.stringify(ownerReport.data).includes("platform"), false, "the owner's report never carries the platform charge");
+  const ownerSummary = await owner.req("GET", "/api/my-dues-summary");
+  assert.equal(JSON.stringify(ownerSummary.data).includes("platform"), false, "the owner's summary never carries the platform charge");
+  const committeeRates = await committee.req("GET", "/api/maintenance-rates");
+  assert.equal(JSON.stringify(committeeRates.data).includes("platform"), false, "the committee's rates screen never carries the platform charge");
+});

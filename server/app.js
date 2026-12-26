@@ -1199,23 +1199,12 @@ app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
   const society = societyNames(db)[0] || "";
   const keys = accountFlatKeys(db, req.user.id);
   const main = flatKey(req.user.flat);
-  const rows = [];
-  for (const key of keys) {
-    const reg = (db.flats || []).find(f => flatKey(f.flat) === key);
-    const flat = reg?.flat || key.toUpperCase();
-    const category = reg ? flatCategory(db, reg) : "";
-    for (const d of (db.dues || []).filter(x => flatKey(x.flat) === key)) {
-      const paid = duePaid(db, d.id);
-      const amount = Number(d.amount || 0);
-      rows.push({ id: d.id, society, flat, block: reg ? blockName(db, reg) : "", main: key === main, category, month: d.month || "", dueDate: d.dueDate || "", amount, paid, balance: Math.max(0, amount - paid), status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
-    }
-  }
-  rows.sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat) || String(a.dueDate).localeCompare(String(b.dueDate)));
+  const rows = reportRowsFor(db, keys, main, society);
   // The record whose name is on the statement, so the tax numbers and the name always come from the same society.
   const rec = (db.societies || []).find(x => String(x.name || "").trim() === society) || currentSocietyRecord(db) || {};
   const issued = new Date().toISOString();
   const flatList = [...new Set(rows.map(r => r.flat))];
-  const total = rows.reduce((t, r) => t + r.balance, 0);
+  const total = rows.reduce((t, r) => t + r.payable, 0);
   // Statement number in a yearly sequence (Indian financial year, April to March), e.g. RWA/FY2026-27/0001.
   // Every statement issued is kept in the register, so the office can trace any copy.
   const fyStart = new Date(issued).getUTCMonth() >= 3 ? new Date(issued).getUTCFullYear() : new Date(issued).getUTCFullYear() - 1;
@@ -1225,13 +1214,13 @@ app.get("/api/my-dues-report", need("dues.read.own"), wrap(async (req, res) => {
   const stmtNo = `RWA/${fy}/${String(seq).padStart(4, "0")}`;
   // Fingerprint of the figures on the statement: printed on it, so a copy can be matched to the register.
   const fingerprint = require("crypto").createHash("sha256")
-    .update(JSON.stringify(rows.map(r => [r.id, r.flat, r.month, r.amount, r.paid, r.balance, r.status]))).digest("hex").slice(0, 16).toUpperCase();
+    .update(JSON.stringify(rows.map(r => [r.id, r.flat, r.month, r.amount, r.paid, r.balance, r.penalty, r.status]))).digest("hex").slice(0, 16).toUpperCase();
   db.statements.push({ no: stmtNo, fy, seq, issuedTo: req.user.username || req.user.id, flats: flatList, total, issued, fingerprint });
   await saveDB(db);
   // Short keys keep the QR code small. The signature covers every value, so any change makes the code fail.
   const verifyToken = A.signRecord({ n: stmtNo, s: society, t: total, i: issued, f: flatList.join(","), p: fingerprint });
   res.json({
-    society, generatedAt: issued, rows, verifyToken,
+    society, generatedAt: issued, rows, verifyToken, terms: allTerms(db), gstRate: gstRateOf(db),
     soc: { name: society, addressLine: rec.addressLine || "", locality: rec.locality || "", city: rec.city || "", state: rec.state || "", pincode: rec.pincode || "",
       officePhone: rec.officePhone || "", officeEmail: rec.officeEmail || "", gstNo: rec.gstNo || "", panNo: rec.panNo || "", tanNo: rec.tanNo || "",
       registrationNo: rec.registrationNo || "", rwaRegistrationNo: rec.rwaRegistrationNo || "", upiId: rec.upiId || "" },
@@ -1266,17 +1255,51 @@ app.get("/api/my-dues-summary", need("dues.read.own"), wrap(async (req, res) => 
   const main = flatKey(req.user.flat);
   const flats = keys.map(key => {
     const reg = (db.flats || []).find(f => flatKey(f.flat) === key);
+    const terms = termsFor(db, reg ? flatCategory(db, reg) : "");
+    const today = todayIST();
     const dues = (db.dues || [])
       .filter(d => flatKey(d.flat) === key && d.status !== "Paid")
       .map(d => {
         const paid = duePaid(db, d.id);
-        return { id: d.id, flat: d.flat, month: d.month || "", dueDate: d.dueDate || "", amount: Number(d.amount || 0), paid, balance: Math.max(0, Number(d.amount || 0) - paid), status: d.status || "Pending" };
+        const balance = Math.max(0, Number(d.amount || 0) - paid);
+        const penalty = penaltyFor(balance, d.dueDate, terms, today);
+        return { id: d.id, flat: d.flat, month: d.month || "", dueDate: d.dueDate || "", amount: Number(d.amount || 0), paid, balance, penalty, payable: balance + penalty, status: d.status || "Pending" };
       })
       .filter(d => d.balance > 0)
       .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
     return { flat: reg?.flat || key.toUpperCase(), society, block: reg ? blockName(db, reg) : "", category: reg ? flatCategory(db, reg) : "", main: key === main, dues };
   }).sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
-  res.json({ society, flats, multi: flats.length > 1, total: flats.reduce((t, f) => t + f.dues.reduce((s, d) => s + d.balance, 0), 0) });
+  res.json({ society, flats, multi: flats.length > 1, total: flats.reduce((t, f) => t + f.dues.reduce((s, d) => s + d.payable, 0), 0) });
+}));
+// Platform charge (super admin only): a percentage of each maintenance due, with GST at the society's rate where the
+// category has GST. Never sent to the committee or owners; it appears only in the super admin's platform report.
+app.get("/api/platform-charge", need("societies.manage"), wrap(async (req, res) => {
+  const soc = currentSocietyRecord(await loadDB());
+  res.json({ percent: Number(soc?.platformPercent) || 0, society: soc?.name || "" });
+}));
+app.put("/api/platform-charge", need("societies.manage"), wrap(async (req, res) => {
+  const pct = Number(req.body?.percent ?? 0);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return res.status(400).json({ error: "Enter a percentage from 0 to 100." });
+  const db = await loadDB();
+  const soc = currentSocietyRecord(db);
+  if (!soc) return res.status(400).json({ error: "Add the society details first." });
+  soc.platformPercent = Math.round(pct * 100) / 100;
+  await saveDB(db);
+  res.json({ percent: soc.platformPercent, society: soc.name || "" });
+}));
+app.get("/api/platform-report", need("societies.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const soc = currentSocietyRecord(db) || {};
+  const society = soc.name || "";
+  const pct = Number(soc.platformPercent) || 0;
+  const keys = [...new Set((db.flats || []).map(f => flatKey(f.flat)).filter(Boolean))];
+  const rows = reportRowsFor(db, keys, "", society).map(r => {
+    const platform = Math.round(r.base * pct / 100);
+    return { ...r, platform, platformGst: termsFor(db, r.category).gst ? Math.round(platform * gstRateOf(db) / 100) : 0 };
+  });
+  res.json({ society, generatedAt: new Date().toISOString(), rows, platform: true, platformPercent: pct, gstRate: gstRateOf(db), terms: allTerms(db),
+    soc: { name: society, addressLine: soc.addressLine || "", locality: soc.locality || "", city: soc.city || "", state: soc.state || "", pincode: soc.pincode || "",
+      gstNo: soc.gstNo || "", panNo: soc.panNo || "", tanNo: soc.tanNo || "", registrationNo: soc.registrationNo || "", rwaRegistrationNo: soc.rwaRegistrationNo || "" } });
 }));
 app.post("/api/dues", need("dues.manage"), wrap(async (req, res) => {
   if (!req.body?.flat || !req.body?.amount) return res.status(400).json({ error: "flat and amount are required" });
@@ -1480,9 +1503,56 @@ const maintenanceRates = (db) => {
   for (const c of BLOCK_CATEGORIES) out[c] = Number(rates[c]) > 0 ? Number(rates[c]) : null;
   return out;
 };
+// ---------- charges: penalty on delay, GST and the platform charge ----------
+// Per category (set in the RWA section): penalty on or off, its rate per annum, simple or compound, charged per day or
+// per month; and whether GST applies. The society sets its GST rate once. Penalty starts the day after the pay-by date.
+const TERMS_DEFAULT = { penaltyOn: false, penaltyPct: 0, penaltyMethod: "simple", penaltyPeriod: "month", gst: false };
+const termsFor = (db, cat) => ({ ...TERMS_DEFAULT, ...((currentSocietyRecord(db)?.categoryTerms || {})[cat] || {}) });
+const allTerms = (db) => Object.fromEntries(BLOCK_CATEGORIES.map(c => [c, termsFor(db, c)]));
+const gstRateOf = (db) => Number(currentSocietyRecord(db)?.gstRate) || 0;
+// Penalty on the unpaid balance. Per day counts every day late; per month counts whole months (30 days each).
+function penaltyFor(balance, dueDate, terms, today) {
+  if (!terms.penaltyOn || !(balance > 0) || !(terms.penaltyPct > 0) || !dueDate) return 0;
+  const days = Math.floor((Date.parse(today) - Date.parse(dueDate)) / 86400000);
+  if (!(days > 0)) return 0;
+  const r = terms.penaltyPct / 100;
+  let p;
+  if (terms.penaltyPeriod === "day") {
+    p = terms.penaltyMethod === "compound" ? balance * ((1 + r / 365) ** days - 1) : balance * r * days / 365;
+  } else {
+    const months = Math.floor(days / 30);
+    if (!months) return 0;
+    p = terms.penaltyMethod === "compound" ? balance * ((1 + r / 12) ** months - 1) : balance * (r / 12) * months;
+  }
+  return Math.round(p);
+}
+// Every due of the given flats as report rows: the amount split into base and GST, the penalty so far, and what is payable.
+function reportRowsFor(db, keys, mainKey, society) {
+  const today = todayIST();
+  const rows = [];
+  for (const key of keys) {
+    const reg = (db.flats || []).find(f => flatKey(f.flat) === key);
+    const flat = reg?.flat || key.toUpperCase();
+    const category = reg ? flatCategory(db, reg) : "";
+    const terms = termsFor(db, category);
+    for (const d of (db.dues || []).filter(x => flatKey(x.flat) === key)) {
+      const paid = duePaid(db, d.id);
+      const amount = Number(d.amount || 0);
+      const base = d.base != null ? Number(d.base) : amount;
+      const gst = d.base != null ? Number(d.gst || 0) : 0;
+      const balance = Math.max(0, amount - paid);
+      const penalty = penaltyFor(balance, d.dueDate, terms, today);
+      rows.push({ id: d.id, society, flat, block: reg ? blockName(db, reg) : "", main: key === mainKey, category, month: d.month || "",
+        issuedOn: d.issuedOn || "", dueDate: d.dueDate || "", base, gst, amount, paid, balance, penalty, payable: balance + penalty,
+        status: d.status || "Pending", receiptNo: d.receiptNo || "", paidAt: d.paidAt || "" });
+    }
+  }
+  rows.sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat) || String(a.dueDate).localeCompare(String(b.dueDate)));
+  return rows;
+}
 app.get("/api/maintenance-rates", need("dues.read.all"), wrap(async (req, res) => {
   const db = await loadDB();
-  res.json({ rates: maintenanceRates(db), upiId: currentSocietyRecord(db)?.upiId || "" });
+  res.json({ rates: maintenanceRates(db), upiId: currentSocietyRecord(db)?.upiId || "", terms: allTerms(db), gstRate: gstRateOf(db) });
 }));
 app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => {
   const input = req.body?.rates;
@@ -1495,6 +1565,24 @@ app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => 
     if (!Number.isFinite(n) || n < 0 || n > MAINT_MAX) return res.status(400).json({ error: `${c}: enter an amount from 0 to ${MAINT_MAX}` });
     rates[c] = n === 0 ? null : Math.round(n);
   }
+  let terms;
+  if (req.body?.terms !== undefined) {
+    terms = {};
+    for (const c of BLOCK_CATEGORIES) {
+      const t = req.body.terms?.[c] || {};
+      const on = !!t.penaltyOn;
+      const pct = Number(t.penaltyPct);
+      if (on && !(Number.isFinite(pct) && pct > 0 && pct <= 100)) return res.status(400).json({ error: `${c}: enter the penalty percentage per annum (more than 0, up to 100).` });
+      terms[c] = { penaltyOn: on, penaltyPct: on ? Math.round(pct * 100) / 100 : 0, penaltyMethod: t.penaltyMethod === "compound" ? "compound" : "simple",
+        penaltyPeriod: t.penaltyPeriod === "day" ? "day" : "month", gst: !!t.gst };
+    }
+  }
+  let gstRate;
+  if (req.body?.gstRate !== undefined) {
+    gstRate = Number(req.body.gstRate || 0);
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 28) return res.status(400).json({ error: "GST rate must be from 0 to 28." });
+    gstRate = Math.round(gstRate * 100) / 100;
+  }
   // The society's UPI ID receives payments. Left out of the request = unchanged; empty = removed.
   let upiId;
   if (req.body?.upiId !== undefined) {
@@ -1505,9 +1593,11 @@ app.put("/api/maintenance-rates", need("dues.manage"), wrap(async (req, res) => 
   const soc = currentSocietyRecord(db);
   if (!soc) return res.status(400).json({ error: "Add the society details first." });
   soc.categoryRates = rates;
+  if (terms) soc.categoryTerms = terms;
+  if (gstRate !== undefined) soc.gstRate = gstRate;
   if (upiId !== undefined) soc.upiId = upiId || null;
   await saveDB(db);
-  res.json({ rates: maintenanceRates(db), upiId: soc.upiId || "" });
+  res.json({ rates: maintenanceRates(db), upiId: soc.upiId || "", terms: allTerms(db), gstRate: gstRateOf(db) });
 }));
 const UPI_ID_RE = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
 // Who receives payments, for owners and the committee. The app opens the UPI app with these details.
@@ -1524,7 +1614,9 @@ function addMonthlyDues(db) {
   const rates = maintenanceRates(db);
   const today = todayIST();
   const month = monthLabelOf(today);
-  const dueDate = `${today.slice(0, 7)}-10`;
+  const dueDate = `${today.slice(0, 7)}-15`;   // pay-by date
+  const issuedOn = `${today.slice(0, 7)}-01`;  // date the dues are issued
+  const gstRate = gstRateOf(db);
   db.dues ||= [];
   let created = 0;
   for (const f of db.flats || []) {
@@ -1534,7 +1626,10 @@ function addMonthlyDues(db) {
     if (!rate) continue;
     if (db.dues.some(d => flatKey(d.flat) === key && d.month === month)) continue;
     const owner = ownerAccountFor(db, key);
-    db.dues.unshift({ id: uid("d"), flat: f.flat, resident: owner?.name || "", amount: rate, month, dueDate, status: "Pending", receiptNo: null, paidAt: null, source: "category" });
+    const t = termsFor(db, flatCategory(db, f));
+    const gst = t.gst ? Math.round(rate * gstRate / 100) : 0;
+    db.dues.unshift({ id: uid("d"), flat: f.flat, resident: owner?.name || "", amount: rate + gst, base: rate, gst, gstRate: t.gst ? gstRate : 0,
+      month, issuedOn, dueDate, status: "Pending", receiptNo: null, paidAt: null, source: "category" });
     created++;
   }
   return { month, created };
