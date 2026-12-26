@@ -1463,3 +1463,95 @@ app.get("/api/owner-preview", wrap(async (req, res) => {
   const f = registryFlat(db, flatKey(req.user.flat));
   res.json({ flat: req.user.flat, ownerName: f?.owner || "" });
 }));
+
+// ---------- add property: a signed-in member adds a flat to their account ----------
+// The flat must already be in the society's registry. The committee approves the request.
+// An account can hold several flats; it works on one at a time (the one chosen with "Switch").
+const propertyAccount = (u) => (u && u.role !== "rwa_admin" && u.role !== "super_admin" && u.role !== "secretary");
+const blockName = (db, f) => (db.blocks || []).find(b => b.id === f.blockId)?.name || "";
+const floorLabel = (db, f) => (db.floors || []).find(x => x.id === f.floorId)?.label || "";
+const typeName = (db, f) => (db.flatTypes || []).find(t => t.id === f.typeId)?.name || f.config || "";
+const societyNames = (db) => [db.society?.name].filter(Boolean);
+const committeeContacts = (db) => (db.users || [])
+  .filter(u => (u.role === "rwa_admin" || u.role === "super_admin") && u.active !== false)
+  .map(u => ({ name: u.name, phone: u.phone || "", email: u.email || "" }))
+  .filter(c => c.phone || c.email);
+
+app.get("/api/property/choices", wrap(async (req, res) => {
+  if (!propertyAccount(req.user)) return res.status(403).json({ error: "The committee does not add properties here." });
+  const db = await loadDB();
+  res.json({ societies: societyNames(db), flats: (db.flats || []).map(f => f.flat).filter(Boolean).sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })) });
+}));
+// What the form shows once a flat is picked: block, floor and type. If the flat is not in the registry, the committee's contacts.
+app.get("/api/property/lookup", wrap(async (req, res) => {
+  if (!propertyAccount(req.user)) return res.status(403).json({ error: "The committee does not add properties here." });
+  const db = await loadDB();
+  const flat = flatKey(req.query.flat);
+  const f = flat && registryFlat(db, flat);
+  if (!f) return res.json({ found: false, flat, committee: committeeContacts(db) });
+  res.json({ found: true, flat: f.flat, society: societyNames(db)[0] || "", block: blockName(db, f), floor: floorLabel(db, f), type: typeName(db, f) });
+}));
+app.post("/api/property/requests", wrap(async (req, res) => {
+  if (!propertyAccount(req.user)) return res.status(403).json({ error: "The committee does not add properties here." });
+  const kind = ["owner", "family", "tenant", "manager"].includes(req.body?.kind) ? req.body.kind : "";
+  const occupancy = String(req.body?.occupancy || "");
+  if (!kind) return res.status(400).json({ error: "Choose how you are linked to this flat." });
+  const db = await loadDB(); db.propertyRequests ||= [];
+  const flat = flatKey(req.body?.flat);
+  const f = flat && registryFlat(db, flat);
+  if (!f) return res.status(400).json({ error: `Flat ${flat || ""} is not added by the society yet. Contact the RWA committee.` });
+  const me = (db.users || []).find(u => u.id === req.user.id);
+  if (!me) return res.status(404).json({ error: "not found" });
+  if (flatKey(me.flat) === flat || (me.properties || []).some(p => flatKey(p.flat) === flat)) return res.status(409).json({ error: `Flat ${flat} is already on your account.` });
+  if (db.propertyRequests.some(r => r.userId === me.id && r.flat === flat && r.status === "pending")) return res.status(409).json({ error: `You already sent a request for flat ${flat}. Wait for the committee.` });
+  if (kind === "owner" && (!OCCUPANCY[occupancy] || ownerAccountFor(db, flat))) return res.status(409).json({ error: ownerAccountFor(db, flat) ? `Flat ${flat} already has an owner account.` : "Tell us whether the flat is lived in, rented out, or kept empty." });
+  if (kind === "family" && !ownerAccountFor(db, flat)) return res.status(409).json({ error: `Flat ${flat} has no owner account yet. Send an owner request instead.` });
+  const item = { id: uid("pr"), userId: me.id, name: me.name, flat, kind, occupancy: kind === "owner" ? occupancy : "", status: "pending", requestedAt: new Date().toISOString() };
+  db.propertyRequests.push(item); await saveDB(db);
+  res.status(201).json({ ok: true, id: item.id });
+}));
+app.get("/api/property/requests", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  res.json((db.propertyRequests || []).filter(r => r.status === "pending")
+    .map(r => ({ id: r.id, name: r.name, flat: r.flat, kind: r.kind, occupancy: r.occupancy ? OCCUPANCY[r.occupancy]?.label || "" : "", requestedAt: r.requestedAt })));
+}));
+app.post("/api/property/requests/:id/approve", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.propertyRequests || []).find(r => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (item.status !== "pending") return res.status(409).json({ error: "This request is already decided." });
+  const me = (db.users || []).find(u => u.id === item.userId);
+  const f = registryFlat(db, item.flat);
+  if (!me || !f) return res.status(409).json({ error: "The account or the flat is no longer available." });
+  if (item.kind === "owner" && ownerAccountFor(db, item.flat)) return res.status(409).json({ error: `Flat ${item.flat} already has an owner account. Only one owner can be attached to a flat.` });
+  me.properties ||= [];
+  if (!me.properties.some(p => flatKey(p.flat) === item.flat)) me.properties.push({ flat: item.flat, kind: item.kind });
+  // An account with no flat yet takes this one as its main flat and role. Otherwise it is added alongside.
+  if (!me.flat || me.flat === "-") {
+    const role = item.kind === "owner" ? "owner" : item.kind === "tenant" ? "tenant" : item.kind === "manager" ? "manager" : "family";
+    Object.assign(me, { role, flat: item.flat, verified: true, active: true, approvedBy: req.user.username, approvedAt: new Date().toISOString() });
+    if (role === "owner") me.ownerStatus = "pending"; else delete me.ownerStatus;
+  }
+  if (item.kind === "owner" && OCCUPANCY[item.occupancy]) Object.assign(f, { occupantType: OCCUPANCY[item.occupancy].occupantType, status: OCCUPANCY[item.occupancy].status, owner: f.owner || me.name, ownerPhone: f.ownerPhone || me.phone || "" });
+  Object.assign(item, { status: "approved", decidedBy: req.user.username, decidedAt: new Date().toISOString() });
+  await saveDB(db); res.json({ ok: true });
+}));
+app.post("/api/property/requests/:id/reject", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.propertyRequests || []).find(r => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (item.status !== "pending") return res.status(409).json({ error: "This request is already decided." });
+  Object.assign(item, { status: "rejected", decidedBy: req.user.username, decidedAt: new Date().toISOString() });
+  await saveDB(db); res.json({ ok: true });
+}));
+// Switch the account to one of its flats. Applies at once everywhere, since the flat is read from the database.
+app.post("/api/property/switch", wrap(async (req, res) => {
+  const flat = flatKey(req.body?.flat);
+  const db = await loadDB();
+  const me = (db.users || []).find(u => u.id === req.user.id);
+  if (!me) return res.status(404).json({ error: "not found" });
+  const owned = flatKey(me.flat) === flat || (me.properties || []).some(p => flatKey(p.flat) === flat);
+  if (!owned) return res.status(403).json({ error: "That flat is not on your account." });
+  me.flat = flat;
+  await saveDB(db); res.json({ ok: true, flat });
+}));

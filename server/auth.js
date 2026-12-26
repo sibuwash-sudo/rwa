@@ -268,6 +268,7 @@ function publicUser(u) {
     flat: u.flat || "-", active: u.active !== false,
     email: u.email || "", verified: u.verified === true,
     ownerStatus: u.role === "owner" ? (u.ownerStatus || "approved") : undefined,
+    properties: Array.isArray(u.properties) ? u.properties.map(p => p.flat) : [],
   };
 }
 

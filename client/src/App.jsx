@@ -9,6 +9,7 @@ import FlatSetup from "./FlatSetup.jsx";
 import FamilyRequests from "./FamilyRequests.jsx";
 import ClaimFlatCard from "./ClaimFlatCard.jsx";
 import OwnerPending from "./OwnerPending.jsx";
+import AddProperty from "./AddProperty.jsx";
 import { setViewAs, getViewAs, getDemo, setDemo } from "./api.js";
 
 // Shown for features that are not part of Phase 1 yet.
@@ -337,6 +338,7 @@ export default function App({ me, onLogout }) {
                 {user.role === "owner" && user.ownerStatus === "pending" && <OwnerPending onError={setError} />}
                 {user.role === "owner" && user.ownerStatus !== "pending" && <FamilyRequests onError={setError} />}
                 {user.role === "visitor" && <ClaimFlatCard onError={setError} />}
+                {!["rwa_admin", "super_admin", "secretary"].includes(user.role) && <AddProperty user={user} onError={setError} />}
                 {COMPLAINTS_ENABLED && canAny("complaints.read.all", "complaints.read.own") && <div className="card">
                   <h2>Latest complaints</h2>
                   <p className="sub">Recently raised by residents.</p>
