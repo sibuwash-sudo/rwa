@@ -1301,12 +1301,14 @@ app.get("/api/platform-report", need("societies.manage"), wrap(async (req, res) 
   const pct = Number(soc.platformPercent) || 0;
   const keys = [...new Set((db.flats || []).map(f => flatKey(f.flat)).filter(Boolean))];
   const ownerRows = reportRowsFor(db, keys, "", society);
+  // The platform charge is on the amount of each payment (what the person pays), not on the dues. GST is added to the
+  // charge where the due has GST.
   const rows = ownerRows.map(r => {
-    const platform = r.balance > 0 ? Math.round(r.amount * pct / 100) : 0;
+    const platform = (db.payments || []).filter(p => p.dueId === r.id).reduce((t, p) => t + Math.round(Number(p.amount || 0) * pct / 100), 0);
     return { ...r, platform, platformGst: platform && r.gst > 0 ? Math.round(platform * gstRateOf(db) / 100) : 0 };
   });
-  // Everything this report asks for: the owner-visible payable plus the platform charge on the unpaid dues.
-  const shownTotal = rows.reduce((t, r) => t + r.payable + r.platform + r.platformGst, 0);
+  // The total this report asks for: the platform charge and its GST.
+  const shownTotal = rows.reduce((t, r) => t + r.platform + r.platformGst, 0);
   // Same statement number, fingerprint and QR as the owner's statement. The QR shows only the owner-visible total.
   const st = issueStatement(db, rows, society, req.user, { total: shownTotal, platform: true });
   await saveDB(db);

@@ -1081,6 +1081,13 @@ test("platform charge: only the super admin sets it and sees the platform report
   const set = await j.go("PUT", "/api/platform-charge", { percent: 5 });
   assert.equal(set.status, 200, JSON.stringify(set.data));
   assert.equal(set.data.percent, 5);
+  // The platform charge is on what the person pays: record a payment of 200, then the charge is 5% of it.
+  const dues = await j.go("GET", "/api/dues");
+  const due = dues.data.find(d => d.payable >= 200);
+  assert.ok(due, "a due to pay against");
+  const before = (await j.go("GET", "/api/platform-report")).data.rows.find(r => r.id === due.id).platform;
+  const paid = await j.go("POST", `/api/dues/${due.id}/payments`, { amount: 200, mode: "cash", paidOn: "2026-12-20" });
+  assert.ok(paid.status < 300, JSON.stringify(paid.data));
   const rep = await j.go("GET", "/api/platform-report");
   assert.equal(rep.status, 200);
   assert.equal(rep.data.platform, true);
@@ -1090,10 +1097,12 @@ test("platform charge: only the super admin sets it and sees the platform report
   assert.equal(typeof rep.data.statement.fingerprint, "string");
   assert.ok(rep.data.statement.fingerprint.length === 16, "fingerprint");
   assert.equal(typeof rep.data.verifyToken, "string", "QR token");
-  // The total is the payable plus the platform charge (and its GST) on each unpaid due.
-  const shown = rep.data.rows.reduce((t, r) => t + r.payable + (r.platform || 0) + (r.platformGst || 0), 0);
-  assert.equal(rep.data.statement.total, shown, "the statement total includes the platform charge on the unpaid dues");
-  assert.ok(rep.data.rows.some(r => r.platform > 0), "the platform charge is worked out on unpaid dues");
+  // The charge is 5% of the payment (10 on 200), with GST on it where the due has GST. The total is the charge only.
+  const row = rep.data.rows.find(r => r.id === due.id);
+  assert.equal(row.platform - before, 10, "5% of the 200 paid");
+  assert.equal(row.platformGst > 0, row.gst > 0, "GST on the charge where the due has GST");
+  const shown = rep.data.rows.reduce((t, r) => t + r.platform + r.platformGst, 0);
+  assert.equal(rep.data.statement.total, shown, "the statement total is the platform charge and its GST");
   const ownerReport = await owner.req("GET", "/api/my-dues-report");
   assert.equal(ownerReport.status, 200);
   assert.equal(JSON.stringify(ownerReport.data).includes("platform"), false, "the owner's report never carries the platform charge");
