@@ -46,6 +46,8 @@ jobs:
           key: rwa-sewa-android-debug-v1
       - name: Install dependencies
         run: npm ci && npm --prefix client ci
+      - name: Test server and mobile options
+        run: npm test
       - name: Build Android APK
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}

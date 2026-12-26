@@ -1,5 +1,5 @@
 /* RWA Sewa resident app: same-origin shell/assets only. API and session data are never cached. */
-const CACHE = "rwa-mobile-shell-v4";
+const CACHE = "rwa-mobile-shell-v5";
 const SCOPE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
 const at = (path = "") => `${SCOPE}/${path}`;
 const MOBILE = at("mobile/");

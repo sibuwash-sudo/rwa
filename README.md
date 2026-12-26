@@ -75,8 +75,8 @@ SEO and the public landing page: see [`docs/SEO.md`](docs/SEO.md). The original 
 ## Mobile resident app (installable PWA)
 
 - Open `/` or `/mobile` for the mobile-first resident experience. It also works on desktop and can be installed from a supported browser’s menu or the **Install app** button.
-- The anonymous resident demo includes society notices, maintenance dues and sample receipts, complaints (with optional photo/GPS), service bookings and visitor passes. Demo changes are stored only in the current browser; **no real money is charged**. Use **Profile → Reset demo data** to start over.
-- Signed-in residents use the existing role-scoped API for their own society and flat. Real online payments are not connected; residents are directed to their RWA office instead.
+- The anonymous resident demo includes society notices, separate dues and receipts, owner properties (Main property, Modify and Add), property/date requests and 24-hour reminders, family requests, complaints (with optional photo/GPS), service bookings and visitor passes. Demo changes are stored only in the current browser; **no real money is charged**. Use **Profile → Reset demo data** to start over.
+- Signed-in residents use the existing role-scoped API for their own society and flat. Owners and approved family members can open dues and receipts; tenants cannot. When the committee configures a society UPI ID, owners can open a UPI app to pay. The RWA office confirms the payment and issues the receipt; the app does not verify transactions itself.
 - The production build caches the mobile shell and static assets for offline reopening. API responses and session data are not cached by the service worker.
 - The original public website remains at `/welcome`; the existing full dashboard remains at `/app`.
 - The branch workflow `.github/workflows/mobile-demo-pages.yml` builds the anonymous demo for GitHub Pages at `/rwa/mobile/`. It does not use a backend or process real payments.

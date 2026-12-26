@@ -1,0 +1,57 @@
+.mobile-home-property,.mobile-family-card{margin-bottom:18px}
+.mobile-home-dues-link{display:flex;margin:8px auto 0}
+.mobile-property-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 1px 6px;margin:0 0 15px;scrollbar-width:none}
+.mobile-property-tabs::-webkit-scrollbar{display:none}
+.mobile-property-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;min-height:39px;border:1px solid #e4eee6;border-radius:9px;background:#fff;color:#5e7b67;padding:7px 12px;font-size:12px;font-weight:750}
+.mobile-property-tabs button.active{color:#166d4e;background:#e8f5ec;border-color:#d5ebdc;font-weight:850}
+.mobile-property-tabs button:hover{border-color:#95c4a8}
+.mobile-property-tabs b{display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:5px;background:#f8e5d8;color:#c16a3e;font-size:10px}
+.mobile-property-address{display:flex;align-items:center;gap:11px;margin:0 0 14px;padding:11px;background:#f1f8f2;border:1px solid #e4f0e7;border-radius:10px}
+.mobile-property-address>div{flex:1;min-width:0}
+.mobile-property-address strong,.mobile-property-address div>span{display:block}
+.mobile-property-address strong{color:#345d42;font-size:13px;font-weight:850}
+.mobile-property-address div>span{color:#708675;font-size:11px;margin-top:3px}
+.mobile-property-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 15px}
+.mobile-property-details>div{min-width:0;border:1px solid #e8efe9;border-radius:8px;padding:9px 10px;background:#fff}
+.mobile-property-details dt{color:#738879;font-size:10px;font-weight:700;margin:0 0 3px}
+.mobile-property-details dd{color:#315c41;font-size:12px;font-weight:800;margin:0;overflow-wrap:anywhere}
+.mobile-property-muted{color:#738879;font-size:12px;font-weight:650;margin:10px 0}
+.mobile-property-form{margin-top:13px}
+.mobile-property-choice{margin:0;padding:10px 11px;border:1px solid #e5eee7;border-radius:9px;display:grid;gap:8px;color:#456c50;font-size:11px;font-weight:700}
+.mobile-property-choice legend{padding:0 4px;color:#345e42;font-weight:850}
+.mobile-property-choice label{display:flex;gap:7px;align-items:center;cursor:pointer}
+.mobile-property-choice input{accent-color:#23815b;width:16px;height:16px;flex:none}
+.mobile-property-contacts{display:block;margin-top:6px}
+.mobile-property-contacts>span{display:block;margin-top:2px}
+.mobile-property-pending,.mobile-other-properties{margin-top:18px}
+.mobile-property-pending h3,.mobile-other-properties h3{margin:0 0 8px;color:#3e6a4a;font-size:13px;font-weight:850}
+.mobile-property-request{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid #edf1ed;padding:10px 0;min-width:0}
+.mobile-property-request:last-child{border-bottom:0}
+.mobile-property-request>div:first-child{min-width:0;flex:1}
+.mobile-property-request strong,.mobile-property-request div>span,.mobile-property-request small{display:block}
+.mobile-property-request strong{color:#365f43;font-size:12px;font-weight:850;overflow-wrap:anywhere}
+.mobile-property-request div>span,.mobile-property-request small{color:#718778;font-size:10px;font-weight:650;margin-top:3px;overflow-wrap:anywhere}
+.mobile-family-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #edf1ed;min-width:0}
+.mobile-family-row:last-child{border-bottom:0}
+.mobile-family-row>div:nth-child(2){flex:1;min-width:0}
+.mobile-family-row strong,.mobile-family-row div>span{display:block;overflow-wrap:anywhere}
+.mobile-family-row strong{color:#365f43;font-size:12px;font-weight:850}
+.mobile-family-row div>span{color:#738879;font-size:10px;font-weight:650;margin-top:3px}
+.mobile-family-actions{display:flex;gap:6px;flex:none;align-items:center}
+.mobile-page-error,.mobile-page-message{margin:0 0 13px}
+.mobile-account-search{display:flex;align-items:center;gap:8px;border:1px solid #e5eee7;border-radius:8px;padding:7px 9px;margin:0 0 9px;color:#7a9480;background:#fff;min-height:38px}
+.mobile-account-search input{min-width:0;width:100%;flex:1;border:0;outline:0!important;background:transparent;color:#426a4e;font-size:12px;font-weight:650}
+.mobile-account-search input::placeholder{color:#829487}
+.mobile-account-search button{display:grid;place-items:center;border:0;background:none;color:#7a9480;padding:0}
+.mobile-account-count{color:#748879;font-size:11px;font-weight:650;margin:8px 0}
+.mobile-account-pay{margin-top:13px}
+.mobile-account-link{display:flex;margin:13px 0 0 auto}
+.mobile-due-actions{display:flex;gap:5px;align-items:center;flex:none}
+.mobile-account-form{border:1px solid #e5eee7;border-radius:8px;margin:0 0 12px;padding:8px 10px}
+.mobile-account-form summary{display:flex;align-items:center;gap:6px;color:#397b52;font-size:12px;font-weight:800;cursor:pointer;list-style:none}
+.mobile-account-form summary::-webkit-details-marker{display:none}
+.mobile-account-form summary>svg:last-child{margin-left:auto}
+.mobile-account-form form{margin-top:12px}
+@media(max-width:760px){.mobile-bottom-nav button{flex:1;min-width:0;padding-left:2px;padding-right:2px}.mobile-bottom-nav button>svg{width:21px;height:21px}}
+@media(max-width:520px){.mobile-home-property,.mobile-family-card{margin-bottom:14px}.mobile-property-tabs{gap:6px}.mobile-property-tabs button{font-size:10px;gap:4px;padding:6px 8px;min-height:36px}.mobile-property-tabs button>svg{width:17px;height:17px}.mobile-property-details{gap:7px}.mobile-property-details>div{padding:8px}.mobile-property-details dt{font-size:9px}.mobile-property-details dd{font-size:11px}.mobile-property-request{gap:7px}.mobile-property-request strong,.mobile-family-row strong{font-size:11px}.mobile-property-request div>span,.mobile-property-request small,.mobile-family-row div>span{font-size:9px}.mobile-property-request .mobile-button,.mobile-family-actions .mobile-button{padding:4px 6px;min-height:29px;font-size:9px}.mobile-family-row{gap:7px}.mobile-family-row .mobile-tile{width:31px;height:31px}.mobile-family-row .mobile-tile>svg{width:19px;height:19px}.mobile-family-actions{gap:4px}.mobile-due-actions{flex-direction:column;gap:3px}.mobile-due-actions .mobile-button{min-height:26px;padding:4px 6px;font-size:9px}.mobile-account-search input{font-size:11px}.mobile-property-address strong{font-size:12px}.mobile-property-address div>span{font-size:10px}}
+@media(max-width:360px){.mobile-property-tabs button{font-size:9px;padding:6px}.mobile-family-actions .mobile-button{font-size:8px;padding:4px 5px}.mobile-property-request .mobile-button{font-size:8px}.mobile-bottom-nav button{font-size:9px!important}.mobile-bottom-nav button>svg{width:20px;height:20px}}
