@@ -495,3 +495,11 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 .stat-link { cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; display: block; }
 .stat-link:hover { border-color: var(--teal); }
 .stat-link .num, .stat-link .label { display: block; }
+
+/* Owner's dues breakup on the home screen: compact table */
+.dues-breakup table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dues-breakup th, .dues-breakup td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line, #e5ece9); vertical-align: top; white-space: nowrap; }
+.dues-breakup th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7c76); }
+.dues-breakup .num { text-align: right; }
+.dues-breakup tfoot td { border-bottom: 0; }
+.dues-breakup .meta { color: var(--muted, #6b7c76); font-size: 11px; }

@@ -942,3 +942,45 @@ test("payment: the committee sets the society UPI ID; owners get the payee detai
   assert.equal((await committee.req("PUT", "/api/maintenance-rates", { rates: { MIG: 1500 }, upiId: "" })).status, 200);
   assert.equal((await owner.req("GET", "/api/payment-info")).data.upiId, "", "an empty UPI ID removes it");
 });
+
+test("owner home: a member with two flats sees the dues of both in the summary, with the balance after part payment; another owner does not", async () => {
+  const committee = await login(...USERS.committee);
+  const owner = await login(...USERS.owner);
+  const jm = jar();
+  await googleSignIn(jm, "property-user");
+  const flats = (await committee.req("GET", "/api/flats")).data;
+  // Add two flats that have no owner yet (the request is refused for a flat that already has one).
+  const added = [];
+  for (const f of [...flats].reverse()) {
+    if (added.length === 2) break;
+    const sent = await jm.go("POST", "/api/property/requests", { kind: "owner", flat: f.flat, occupancy: "self" });
+    if (sent.status !== 201) continue;
+    assert.equal((await committee.req("POST", `/api/property/requests/${sent.data.id}/approve`, {})).status, 200);
+    added.push(f);
+  }
+  assert.equal(added.length, 2, "two flats could be added");
+  const [f1, f2] = added;
+  const d1 = (await committee.req("POST", "/api/dues", { flat: f1.flat, resident: "Multi", amount: 700, month: "Sum 2026", dueDate: "2026-12-10" })).data;
+  const d2 = (await committee.req("POST", "/api/dues", { flat: f2.flat, resident: "Multi", amount: 900, month: "Sum 2026", dueDate: "2026-12-10" })).data;
+  assert.equal((await committee.req("POST", `/api/dues/${d2.id}/payments`, { amount: 300, mode: "cash" })).status, 201);
+
+  const sum = await jm.go("GET", "/api/my-dues-summary");
+  assert.equal(sum.status, 200);
+  assert.equal(sum.data.multi, true, "two flats: society, flat and category shown");
+  const ids = sum.data.flats.flatMap(f => f.dues.map(d => d.id));
+  assert.ok(ids.includes(d1.id) && ids.includes(d2.id), "both flats' dues are listed");
+  const row2 = sum.data.flats.flatMap(f => f.dues).find(d => d.id === d2.id);
+  assert.equal(row2.paid, 300);
+  assert.equal(row2.balance, 600, "balance after part payment");
+  assert.equal(sum.data.flats.find(f => f.dues.some(d => d.id === d1.id)).dues.find(d => d.id === d1.id).balance, 700);
+  const allBalances = sum.data.flats.flatMap(f => f.dues).reduce((t, d) => t + d.balance, 0);
+  assert.equal(sum.data.total, allBalances, "total is the sum of the balances listed");
+  assert.ok(sum.data.flats.every(f => f.flat && f.society !== undefined && f.category !== undefined), "each flat has its name and category");
+
+  const list = await jm.go("GET", "/api/dues");
+  assert.ok(list.data.some(d => d.id === d1.id) && list.data.some(d => d.id === d2.id), "Dues screen shows both flats");
+
+  const ownerSum = await owner.req("GET", "/api/my-dues-summary");
+  assert.equal(ownerSum.status, 200);
+  assert.ok(!ownerSum.data.flats.some(f => f.dues.some(d => d.id === d1.id || d.id === d2.id)), "another owner does not see these dues");
+});
