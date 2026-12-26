@@ -19,6 +19,8 @@ const GOOGLE_ERRORS = {
   google_state: "Google sign-in did not finish. Please try again.",
   google_failed: "Google sign-in could not be completed. Please try again.",
   disabled: "This account is disabled. Contact the RWA office.",
+  invite_email: "This invitation was sent to a different email address. Sign in with the Google account the RWA office invited.",
+  invite_invalid: "This invitation is no longer valid. Ask the RWA office for a new one.",
 };
 
 // Only same-site paths are allowed after sign-in (no open redirects).
@@ -109,7 +111,8 @@ export default function Login() {
           ) : (
             <>
               <p className="sub">Each person sees only what their role allows. Owners and tenants see their own flat. The committee manages the society.</p>
-              <a className="btn big ghost google-btn" href="/api/auth/google/start">Continue with Google</a>
+              {params.get("invite") && <p className="sub"><b>You have an invitation from the RWA office.</b> Continue with Google using the email address they invited.</p>}
+              <a className="btn big ghost google-btn" href={`/api/auth/google/start${params.get("invite") ? `?invite=${encodeURIComponent(params.get("invite"))}` : ""}`}>Continue with Google</a>
               <div className="or-divider"><span>or sign in with a username</span></div>
               <form className="login-form" onSubmit={submit}>
                 <label>Username

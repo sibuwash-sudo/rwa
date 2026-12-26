@@ -77,7 +77,7 @@ async function currentUser(req) {
     return { ...user, realRole: "super_admin", role, flat: viewFlat, viewingAs: true, perms: A.effectivePerms(role, db.secretaryPerms) };
   }
   // A copy with this request's permissions (Secretary permissions come from the database, so changes apply at once).
-  return { ...user, realRole: user.role, perms: A.effectivePerms(user.role, db.secretaryPerms) };
+  return { ...user, realRole: user.role, perms: permsOf(user, db) };
 }
 const requireUser = (req, res, next) => wrap(async () => {
   if (!A.authConfigured()) return res.status(503).json({ error: "Sign-in is not configured on this server." });
@@ -94,6 +94,9 @@ const requireUser = (req, res, next) => wrap(async () => {
 const need = (...perms) => (req, res, next) =>
   A.canAny(req.user, perms) ? next() : res.status(403).json({ error: "Your role cannot do this." });
 const isAdmin = (u) => A.can(u, "complaints.read.all");
+// An owner whose records the committee has not shown yet gets the waiting member's access.
+const pendingOwner = (u) => !!u && u.role === "owner" && u.ownerStatus === "pending";
+const permsOf = (u, db) => A.effectivePerms(pendingOwner(u) ? "visitor" : u.role, db.secretaryPerms);
 const ownFlat = (u, item, key = "flat") => !!u && item[key] === u.flat;
 
 // Public API routes. Everything else under /api needs a signed-in user.
@@ -172,7 +175,7 @@ app.post("/api/auth/login", wrap(async (req, res) => {
   }
   A.clearFailures(key);
   res.setHeader("Set-Cookie", A.sessionCookie(A.signToken(user.id, user.sessionVersion || 0)));
-  res.json({ user: A.publicUser(user), permissions: A.permissionsFor(user.role, db.secretaryPerms) });
+  res.json({ user: A.publicUser(user), permissions: permsOf(user, db) });
 }));
 
 app.post("/api/auth/logout", wrap(async (req, res) => {
@@ -200,6 +203,31 @@ app.post("/api/auth/password", requireUser, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- owner invitations (committee sends, the owner accepts with the same Google email) ----------
+const INVITE_DAYS = 14;
+const inviteStatus = (i) => (i.status === "sent" && i.expiresAt < new Date().toISOString() ? "expired" : i.status);
+// Returns { user } or { error: code }. The invite is used once. Mobile and email entered by the committee are approved.
+function acceptInvite(db, invite, claims, existing) {
+  if (!invite || inviteStatus(invite) !== "sent") return { error: "invite_invalid" };
+  if (String(claims.email || "").toLowerCase() !== invite.email) return { error: "invite_email" };
+  const f = registryFlat(db, invite.flat);
+  if (!f || (ownerAccountFor(db, invite.flat) && ownerAccountFor(db, invite.flat).id !== existing?.id)) return { error: "invite_invalid" };
+  const now = new Date().toISOString();
+  const approved = { role: "owner", flat: invite.flat, verified: true, active: true, ownerStatus: "approved", approvedBy: `invite:${invite.createdBy}`, approvedAt: now, name: invite.name, phone: invite.phone };
+  let u = existing;
+  if (u) { Object.assign(u, approved); delete u.claim; }
+  else {
+    u = { id: uid("u"), username: claims.email, email: claims.email, googleSub: claims.sub, sessionVersion: 0, requestedAt: now, ...approved };
+    db.users.push(u);
+  }
+  u.email = claims.email;
+  const occ = OCCUPANCY[invite.occupancy];
+  if (occ) Object.assign(f, { occupantType: occ.occupantType, status: occ.status });
+  Object.assign(f, { owner: invite.name, ownerPhone: invite.phone, ownerEmail: invite.email });
+  Object.assign(invite, { status: "accepted", acceptedAt: now, userId: u.id });
+  return { user: u };
+}
+
 // ---------- Continue with Google ----------
 // Flow: /start → Google → /callback. Known email (or known Google id) → signed in.
 // Unknown → short-lived sign-up cookie → /login?step=complete → /complete creates a "pending" user.
@@ -209,7 +237,8 @@ const cookieJar = (req) => A.parseCookies(req.headers.cookie);
 app.get("/api/auth/google/start", wrap(async (req, res) => {
   if (!G.configured()) return googleRedirect(res, "error=google_off");
   const state = G.newState();
-  res.setHeader("Set-Cookie", G.cookieHeader(G.STATE_COOKIE, A.signData({ s: state, t: "oauth" }, G.STATE_MS), G.STATE_MS, req));
+  const inv = String(req.query.invite || "").slice(0, 80);
+  res.setHeader("Set-Cookie", G.cookieHeader(G.STATE_COOKIE, A.signData({ s: state, t: "oauth", inv }, G.STATE_MS), G.STATE_MS, req));
   res.redirect(302, G.authUrl(req, state));
 }));
 
@@ -228,13 +257,29 @@ app.get("/api/auth/google/callback", wrap(async (req, res) => {
 
   const db = await loadDB();
   db.users ||= [];
+  const inviteToken = String(st.inv || "");
+  const invite = inviteToken ? (db.invites || []).find(i => i.token === inviteToken) : null;
+  if (inviteToken && !invite) return fail("invite_invalid");
   let user = db.users.find(u => u.googleSub === claims.sub)
     || (claims.email && db.users.find(u => (u.email || "").toLowerCase() === claims.email));
   if (user) {
     if (user.active === false) return fail("disabled");
     if (!user.googleSub) { user.googleSub = claims.sub; await saveDB(db); }
+    // An invitation turns a waiting member with the same email into the invited owner.
+    if (invite && isPending(user)) {
+      const r = acceptInvite(db, invite, claims, user);
+      if (r.error) return fail(r.error);
+      await saveDB(db);
+    }
     res.setHeader("Set-Cookie", [clearState, G.clearHeader(G.SIGNUP_COOKIE, req),
       A.sessionCookie(A.signToken(user.id, user.sessionVersion || 0))]);
+    return res.redirect(302, "/app");
+  }
+  if (invite) {
+    const r = acceptInvite(db, invite, claims, null);
+    if (r.error) return fail(r.error);
+    await saveDB(db);
+    res.setHeader("Set-Cookie", [clearState, G.clearHeader(G.SIGNUP_COOKIE, req), A.sessionCookie(A.signToken(r.user.id, 0))]);
     return res.redirect(302, "/app");
   }
   // New person: they must choose a role on the sign-up form. The Google details are kept in a signed cookie.
@@ -258,6 +303,7 @@ const OCCUPANCY = {
   rented: { label: "Rented out", occupantType: "Tenant", status: "Tenant Occupied" },
   vacant: { label: "Kept empty", occupantType: "Vacant", status: "Vacant — Handovered, not occupied" },
 };
+const FLAT_ROLES = ["owner", "tenant", "manager"];
 const ownerAccountFor = (db, flat) => (db.users || []).find(u => u.role === "owner" && u.active !== false && flatKey(u.flat) === flat);
 const registryFlat = (db, flat) => (db.flats || []).find(f => flatKey(f.flat) === flat);
 // Flat numbers for the claim form. Only the number and whether it already has an owner account. No names.
@@ -271,6 +317,7 @@ const claimFor = (db, kind, flatRaw, occupancy) => {
   const flat = flatKey(flatRaw);
   if (!flat) return { status: 400, error: "Choose your flat number from the list." };
   if (!registryFlat(db, flat)) return { status: 400, error: `Flat ${flat} is not in the society's flat list. Check the number.` };
+  if (kind === "manager") return { claim: { kind: "manager", flat } }; // managers need no owner answer; the committee decides
   const hasOwner = !!ownerAccountFor(db, flat);
   if (kind === "family" && hasOwner) return { claim: { kind: "family", flat } };
   if (!OCCUPANCY[occupancy]) return { status: 400, error: "Tell us whether the flat is lived in by you, rented out, or kept empty." };
@@ -296,7 +343,7 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   const d = A.readData(cookieJar(req)[G.SIGNUP_COOKIE]);
   if (!d || d.t !== "signup") return res.status(401).json({ error: "Start with Continue with Google." });
   const name = String(req.body?.name || d.name || "").trim().slice(0, 80);
-  const kind = ["owner", "family"].includes(req.body?.kind) ? req.body.kind : "none";
+  const kind = ["owner", "family", "manager"].includes(req.body?.kind) ? req.body.kind : "none";
   const flat = flatKey(req.body?.flat);
   const occupancy = String(req.body?.occupancy || "");
   const phone = String(req.body?.phone || "").trim().slice(0, 20);
@@ -322,7 +369,7 @@ app.post("/api/auth/google/complete", wrap(async (req, res) => {
   };
   db.users.push(item); await saveDB(db);
   res.setHeader("Set-Cookie", [clear, A.sessionCookie(A.signToken(item.id, 0))]);
-  res.status(201).json({ user: A.publicUser(item), permissions: A.permissionsFor(item.role, db.secretaryPerms) });
+  res.status(201).json({ user: A.publicUser(item), permissions: permsOf(item, db) });
 }));
 
 // A waiting member names their flat. The flat is not attached here: it is attached only when the society approves.
@@ -330,7 +377,7 @@ app.post("/api/claim", wrap(async (req, res) => {
   const db = await loadDB();
   const item = (db.users || []).find(u => u.id === req.user.id);
   if (!item || !isPending(item)) return res.status(403).json({ error: "Only a registered member who is waiting for approval can send a flat request." });
-  const kind = ["owner", "family"].includes(req.body?.kind) ? req.body.kind : "";
+  const kind = ["owner", "family", "manager"].includes(req.body?.kind) ? req.body.kind : "";
   if (!kind) return res.status(400).json({ error: "Choose whether you own the flat or are a family member of the owner." });
   const r = claimFor(db, kind, req.body?.flat, String(req.body?.occupancy || ""));
   if (r.error) return res.status(r.status).json({ error: r.error });
@@ -342,7 +389,7 @@ app.post("/api/claim", wrap(async (req, res) => {
 // ---------- top official dashboard (super admin only) ----------
 // Achieved goals and work still to be done. Counts come from the same data the rest of the app uses,
 // so it follows demo or real mode. The screen polls this every few seconds for a live view.
-const ROLE_COUNT_KEYS = { owner: "owners", tenant: "tenants", service_provider: "serviceProviders", gig_worker: "guardsAndGigWorkers", rwa_admin: "committee", secretary: "secretaries", family: "familyMembers", visitor: "registeredNotVerified", super_admin: "superAdmins" };
+const ROLE_COUNT_KEYS = { manager: "managers", family: "familyMembers", owner: "owners", tenant: "tenants", service_provider: "serviceProviders", gig_worker: "guardsAndGigWorkers", rwa_admin: "committee", secretary: "secretaries", family: "familyMembers", visitor: "registeredNotVerified", super_admin: "superAdmins" };
 app.get("/api/overview", need("dashboard.overview"), wrap(async (req, res) => {
   const db = await loadDB();
   const users = db.users || [];
@@ -576,15 +623,18 @@ app.post("/api/approvals/:id/approve", need("users.manage"), wrap(async (req, re
   if (role === "family") return res.status(400).json({ error: "Family members are approved by the flat's owner account." });
   // A claim fixes the flat. The committee cannot attach an owner claim to a different flat.
   // A flat claim fixes the flat only for an owner or tenant. Other roles never get a flat from a claim.
-  const flat = item.claim?.kind === "owner" && ["owner", "tenant"].includes(role) ? item.claim.flat : (["owner", "tenant"].includes(role) ? flatKey(req.body?.flat) : "");
-  if (["owner", "tenant"].includes(role) && !flat) return res.status(400).json({ error: "Owners and tenants need a flat." });
-  if (["owner", "tenant"].includes(role) && !registryFlat(db, flat)) return res.status(409).json({ error: `Flat ${flat} is not in the flat list.` });
+  const flat = FLAT_ROLES.includes(role) ? (item.claim?.flat || flatKey(req.body?.flat)) : "";
+  if (FLAT_ROLES.includes(role) && !flat) return res.status(400).json({ error: "Owners, tenants and managers need a flat." });
+  if (FLAT_ROLES.includes(role) && !registryFlat(db, flat)) return res.status(409).json({ error: `Flat ${flat} is not in the flat list.` });
   if (role === "owner") {
     if (!registryFlat(db, flat)) return res.status(409).json({ error: `Flat ${flat} is not in the flat list.` });
     const existing = ownerAccountFor(db, flat);
     if (existing && existing.id !== item.id) return res.status(409).json({ error: `Flat ${flat} already has an owner account (${existing.name}). Only one owner can be attached to a flat.` });
   }
   Object.assign(item, { role, flat: flat || "-", verified: true, active: true, approvedBy: req.user.username, approvedAt: new Date().toISOString() });
+  // An approved owner is an owner now, but the flat's records open only when the committee shows them.
+  if (role === "owner") item.ownerStatus = "pending";
+  else delete item.ownerStatus;
   if (role === "owner" && item.claim?.kind === "owner") {
     const f = registryFlat(db, flat);
     const occ = OCCUPANCY[item.claim.occupancy];
@@ -1322,7 +1372,7 @@ module.exports = app;
 // Only the owner account of a flat sees and decides its family requests. Approval gives the family role on that flat.
 const ownerFamilyRequests = (db, owner) => (db.users || []).filter(u =>
   isPending(u) && u.claim?.kind === "family" && flatKey(u.claim.flat) === flatKey(owner.flat));
-const requireOwnerAccount = (req, res, next) => (req.user?.role === "owner" ? next() : res.status(403).json({ error: "Only the flat's owner can decide family requests." }));
+const requireOwnerAccount = (req, res, next) => (req.user?.role === "owner" && !pendingOwner(req.user) ? next() : res.status(403).json({ error: "Only the flat's owner can decide family requests." }));
 app.get("/api/family-requests", requireOwnerAccount, wrap(async (req, res) => {
   const db = await loadDB();
   const rows = ownerFamilyRequests(db, req.user).sort((a, b) => String(a.requestedAt || "").localeCompare(String(b.requestedAt || "")))
@@ -1346,4 +1396,70 @@ app.post("/api/family-requests/:id/reject", requireOwnerAccount, wrap(async (req
   item.claim = { ...item.claim, decidedAt: new Date().toISOString(), decidedBy: req.user.username, decision: "rejected" };
   await saveDB(db);
   res.json({ ok: true });
+}));
+
+// ---------- owner invitations: committee side ----------
+const publicBase = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).trim().replace(/\/+$/, "");
+app.get("/api/invites", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  res.json((db.invites || []).slice().reverse().map(i => ({
+    id: i.id, flat: i.flat, name: i.name, email: i.email, phone: maskPhone(i.phone), status: inviteStatus(i),
+    createdAt: i.createdAt, createdBy: i.createdBy, expiresAt: i.expiresAt, acceptedAt: i.acceptedAt || null,
+    link: inviteStatus(i) === "sent" ? `${publicBase(req)}/login?invite=${i.token}` : null,
+  })));
+}));
+app.post("/api/invites", need("users.manage"), wrap(async (req, res) => {
+  const b = req.body || {};
+  const flat = flatKey(b.flat);
+  const name = trimTo(b.name, 80);
+  const email = trimTo(b.email, 120).toLowerCase();
+  const phone = trimTo(b.phone, 20);
+  const occupancy = String(b.occupancy || "");
+  if (!name) return res.status(400).json({ error: "Enter the owner's name." });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter the owner's Gmail address." });
+  if (phone.replace(/\D/g, "").length < 10) return res.status(400).json({ error: "Enter the owner's 10-digit mobile number." });
+  if (!OCCUPANCY[occupancy]) return res.status(400).json({ error: "Tell us whether the flat is lived in, rented out, or kept empty." });
+  const db = await loadDB(); db.invites ||= [];
+  if (!flat || !registryFlat(db, flat)) return res.status(400).json({ error: `Flat ${flat || ""} is not in the society's flat list.` });
+  if (ownerAccountFor(db, flat)) return res.status(409).json({ error: `Flat ${flat} already has an owner account.` });
+  if (db.invites.some(i => flatKey(i.flat) === flat && inviteStatus(i) === "sent")) return res.status(409).json({ error: `An invitation for flat ${flat} is already waiting. Revoke it first.` });
+  const now = new Date();
+  const item = {
+    id: uid("i"), token: require("crypto").randomBytes(24).toString("base64url"), flat, name, email, phone, occupancy,
+    status: "sent", createdBy: req.user.username, createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + INVITE_DAYS * 86400000).toISOString(),
+  };
+  db.invites.push(item); await saveDB(db);
+  res.status(201).json({ id: item.id, link: `${publicBase(req)}/login?invite=${item.token}`, expiresAt: item.expiresAt });
+}));
+app.post("/api/invites/:id/revoke", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.invites || []).find(i => i.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (inviteStatus(item) !== "sent") return res.status(409).json({ error: "Only a waiting invitation can be revoked." });
+  Object.assign(item, { status: "revoked", revokedBy: req.user.username, revokedAt: new Date().toISOString() });
+  await saveDB(db); res.json({ ok: true });
+}));
+
+// ---------- owner records: an approved owner waits until the committee shows the flat's records ----------
+app.get("/api/owner-records/pending", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  res.json((db.users || []).filter(pendingOwner).map(u => ({
+    id: u.id, name: u.name, flat: u.flat, email: u.email || "", phone: maskPhone(u.phone), approvedAt: u.approvedAt || null,
+  })));
+}));
+app.post("/api/owner-records/:id/show", need("users.manage"), wrap(async (req, res) => {
+  const db = await loadDB();
+  const item = (db.users || []).find(u => u.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (!pendingOwner(item)) return res.status(409).json({ error: "The records for this owner are already shown." });
+  Object.assign(item, { ownerStatus: "approved", recordsShownBy: req.user.username, recordsShownAt: new Date().toISOString() });
+  await saveDB(db); res.json({ ok: true });
+}));
+// What a waiting owner sees: the flat number and the owner name on the registry. Nothing else.
+app.get("/api/owner-preview", wrap(async (req, res) => {
+  if (!pendingOwner(req.user)) return res.status(403).json({ error: "Only an owner waiting for the committee can see this." });
+  const db = await loadDB();
+  const f = registryFlat(db, flatKey(req.user.flat));
+  res.json({ flat: req.user.flat, ownerName: f?.owner || "" });
 }));

@@ -81,6 +81,14 @@ ROLES.family = {
   cannot: ["See other flats' complaints or visitors", "Change any society record"],
 };
 
+// Manager: looks after a flat for the owner. Same access as the owner, except deciding family members (owner account only).
+ROLES.manager = {
+  label: "Manager of a flat (for the owner)", status: "live",
+  who: "Looks after a flat on the owner's behalf, for example a family member or a property manager. Same access as the owner.",
+  can: ["See the flat's dues and print receipts for paid dues", "Raise complaints for the flat and track them", "Pre-register visitors for the flat", "Book services and read notices", "Post suggestions", "See and recharge the flat's prepaid meter"],
+  cannot: ["Approve family members (only the owner account can)", "See other flats' complaints or visitors", "Change any society record"],
+};
+
 const UPCOMING_ROLES = [
   { id: "flat_manager", label: "Flat manager", status: "next", who: "Manages several flats for owners. Coming later." },
   { id: "property_dealer", label: "Property dealer", status: "next", who: "Lists flats for rent or sale. Coming later." },
@@ -137,6 +145,8 @@ const PERMS = {
 // Family members get the same access as a tenant (their flat only, never dues).
 for (const p of Object.keys(PERMS)) if (PERMS[p].includes("tenant") && !PERMS[p].includes("family")) PERMS[p].push("family");
 PERMS["dues.read.own"].push("family"); // family members see the flat's dues (as the RWA office asked)
+// Managers get everything an owner gets (the family-approval route checks for the owner role itself).
+for (const p of Object.keys(PERMS)) if (PERMS[p].includes("owner") && !PERMS[p].includes("manager")) PERMS[p].push("manager");
 const SECRETARY_NEVER = ["roles.manage", "dashboard.overview", "societies.manage", "society.approve"]; // super admin only
 const SECRETARY_GRANTABLE = Object.keys(PERMS).filter(p => !SECRETARY_NEVER.includes(p));
 
@@ -257,6 +267,7 @@ function publicUser(u) {
     roleLabel: ROLES[u.role]?.label || u.role,
     flat: u.flat || "-", active: u.active !== false,
     email: u.email || "", verified: u.verified === true,
+    ownerStatus: u.role === "owner" ? (u.ownerStatus || "approved") : undefined,
   };
 }
 
