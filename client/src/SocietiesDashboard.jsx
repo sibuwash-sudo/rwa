@@ -9,7 +9,7 @@ const TYPES = ["Group housing / apartments", "Builder floors", "DDA flats", "Vil
 const AMENITIES = ["Lift", "Power backup", "Parking", "Visitor parking", "Security guards", "CCTV", "Gym", "Swimming pool", "Park / garden", "Clubhouse", "Community hall", "Kids play area", "Water tanker / borewell", "Rainwater harvesting", "Solar", "EV charging"];
 const EMPTY = {
   name: "", type: "", area: "", city: "Delhi", towers: "", flats: "", yearBuilt: "",
-  registrationNo: "", rwaRegistrationNo: "", gstNo: "",
+  registrationNo: "", rwaRegistrationNo: "", gstNo: "", panNo: "", tanNo: "",
   addressLine: "", locality: "", state: "Delhi", pincode: "", landmark: "", nearestMetro: "", latitude: "", longitude: "",
   maintenanceMonthly: "", officePhone: "", officeEmail: "", website: "", notes: "",
 };
@@ -144,6 +144,8 @@ export default function SocietiesDashboard({ onError, view = "list" }) {
                 <Info label="Registration no." value={s.registrationNo} />
                 <Info label="RWA registration no." value={s.rwaRegistrationNo} />
                 <Info label="GSTIN" value={s.gstNo} />
+                <Info label="PAN" value={s.panNo} />
+                <Info label="TAN" value={s.tanNo} />
               </section>
 
               <section className="profile-section">
@@ -217,6 +219,8 @@ export default function SocietiesDashboard({ onError, view = "list" }) {
               <Field label="Society registration no."><input value={form.registrationNo} onChange={e => set("registrationNo", e.target.value)} /></Field>
               <Field label="RWA registration no."><input value={form.rwaRegistrationNo} onChange={e => set("rwaRegistrationNo", e.target.value)} /></Field>
               <Field label="GST number (GSTIN)"><input maxLength={15} value={form.gstNo} onChange={e => set("gstNo", e.target.value.toUpperCase())} placeholder="e.g. 07AAAAA0000A1Z5" /></Field>
+              <Field label="PAN"><input maxLength={10} value={form.panNo} onChange={e => set("panNo", e.target.value.toUpperCase())} placeholder="e.g. AAAPL1234C" /></Field>
+              <Field label="TAN"><input maxLength={10} value={form.tanNo} onChange={e => set("tanNo", e.target.value.toUpperCase())} placeholder="e.g. DELA12345B" /></Field>
             </div>
           </section>
 
