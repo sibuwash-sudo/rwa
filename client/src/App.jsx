@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import UsersRoles, { AddUser } from "./UsersRoles.jsx";
 import SocietiesDashboard from "./SocietiesDashboard.jsx";
+import PlatformCharge from "./PlatformCharge.jsx";
 import TopOfficialDashboard from "./TopOfficialDashboard.jsx";
 import SideNav from "./SideNav.jsx";
 import Approvals from "./Approvals.jsx";
@@ -264,7 +265,7 @@ export default function App({ me, onLogout }) {
   };
   const unpaidDues = dues.filter(d => d.status !== "Paid");
   const paidDues = dues.filter(d => d.status === "Paid");
-  const pendingAmount = unpaidDues.reduce((t, d) => t + Number(d.amount || 0), 0);
+  const pendingAmount = unpaidDues.reduce((t, d) => t + Number(d.payable ?? d.amount ?? 0), 0);
   const collectedAmount = paidDues.reduce((t, d) => t + Number(d.amount || 0), 0);
   const duesTerm = duesQuery.trim();
   const duesMatched = matchDues(unpaidDues, duesTerm);
@@ -653,6 +654,7 @@ export default function App({ me, onLogout }) {
                         <h3>Flat {d.flat} — {inr(d.amount)} <span className="meta">· {d.month}</span></h3>
                         <span className={pillClass(d.status)}>{d.status}</span>
                       </div>
+                      {Number(d.penalty) > 0 && <div className="meta" style={{ color: "#b42318" }}>Penalty {inr(d.penalty)} so far · payable {inr(d.payable)}</div>}
                       <div className="meta">
                         {d.resident || "Resident"} · Reminder due
                       </div>
@@ -688,6 +690,7 @@ export default function App({ me, onLogout }) {
                         <h3>Flat {d.flat} — {inr(d.amount)} <span className="meta">· {d.month}</span></h3>
                         <span className={pillClass(d.status)}>{d.status}</span>
                       </div>
+                      {Number(d.penalty) > 0 && <div className="meta" style={{ color: "#b42318" }}>Penalty {inr(d.penalty)} so far · payable {inr(d.payable)}</div>}
                       <div className="meta">
                         {d.resident || "Resident"} · 🧾 Receipt <b>{d.receiptNo}</b> · Paid {fmtDate(d.paidAt)}
                       </div>
@@ -773,6 +776,7 @@ export default function App({ me, onLogout }) {
         {tab === "Add user" && admin && <AddUser onChanged={loadAll} onError={setError} me={user} />}
         {tab === "Flats setup" && can("flats.manage") && <FlatSetup onError={setError} />}
         {tab === "Societies" && can("societies.manage") && <SocietiesDashboard onError={setError} view={target.anchor === "add-society" ? "add" : "list"} />}
+        {tab === "Societies" && can("societies.manage") && <PlatformCharge onError={setError} />}
         {tab === "Overview" && can("dashboard.overview") && <TopOfficialDashboard onError={setError} />}
 
         <footer className="app-footer">

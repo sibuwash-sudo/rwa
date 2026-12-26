@@ -16,7 +16,7 @@ export function pendencySummary(rows) {
   const from = dates[0] || "", to = dates[dates.length - 1] || "";
   const flats = new Set(open.map(r => r.flat)).size;
   return {
-    total: open.reduce((t, r) => t + Number(r.balance || 0), 0),
+    total: open.reduce((t, r) => t + Number(r.payable ?? r.balance ?? 0), 0),
     count: open.length,
     flats,
     from, to,
@@ -24,52 +24,88 @@ export function pendencySummary(rows) {
   };
 }
 
-const COLS = ["Society", "Flat", "Main", "Category", "Month", "Due date", "Amount", "Paid", "Balance", "Status", "Receipt No"];
-const rowValues = (r) => [r.society, r.flat, r.main ? "Yes" : "No", r.category || "-", r.month || "", dayMonthYear(r.dueDate), Number(r.amount || 0), Number(r.paid || 0), Number(r.balance || 0), r.status || "", r.receiptNo || ""];
 
 function fileStamp() { return new Date().toISOString().slice(0, 10); }
+
+// Dues detail: one row per due with a serial number. No flat column: each flat gets a heading line above its dues.
+// fmt formats the money cells (the PDF uses ₹ text, the spreadsheet keeps numbers).
+export function buildDetail(rows, platform, fmt = (n) => n, date = dayMonthYear) {
+  const head = ["S. No.", "Month", "Issued", "Due date", "Base amount", "GST", "Paid", "Balance", "Penalty", "Payable",
+    ...(platform ? ["Platform charge", "Platform GST"] : []), "Status", "Receipt No."];
+  const body = [];
+  const sum = { base: 0, gst: 0, paid: 0, balance: 0, penalty: 0, payable: 0, platform: 0, platformGst: 0 };
+  let n = 0, last = null;
+  for (const r of rows) {
+    if (r.flat !== last) { body.push({ group: `${r.flat}${r.main ? " (main)" : ""}  ·  ${r.block || "—"}  ·  ${r.category || "—"}` }); last = r.flat; }
+    n++;
+    for (const k of Object.keys(sum)) sum[k] += Number(r[k] || 0);
+    body.push([n, r.month || "—", date(r.issuedOn) || "—", date(r.dueDate) || "—", fmt(Number(r.base ?? r.amount ?? 0)), fmt(Number(r.gst || 0)),
+      fmt(Number(r.paid || 0)), fmt(Number(r.balance || 0)), fmt(Number(r.penalty || 0)), fmt(Number(r.payable ?? r.balance ?? 0)),
+      ...(platform ? [fmt(Number(r.platform || 0)), fmt(Number(r.platformGst || 0))] : []), r.status || "", r.receiptNo || "—"]);
+  }
+  const foot = ["Total", "", "", "", fmt(sum.base), fmt(sum.gst), fmt(sum.paid), fmt(sum.balance), fmt(sum.penalty), fmt(sum.payable),
+    ...(platform ? [fmt(sum.platform), fmt(sum.platformGst)] : []), "", ""];
+  return { head, body, foot, sum };
+}
+
+// Charges per category: penalty and GST, each enabled or disabled, for the categories on this report.
+export function termsRows(rep) {
+  const cats = [...new Set((rep.rows || []).map(r => r.category).filter(Boolean))];
+  return cats.map(c => {
+    const t = rep.terms?.[c] || {};
+    return [c,
+      t.penaltyOn ? `Enabled: ${t.penaltyPct}% per annum, ${t.penaltyMethod === "compound" ? "compound" : "simple"} interest, charged per ${t.penaltyPeriod === "day" ? "day" : "month"}, from the day after the pay-by date` : "Disabled",
+      t.gst ? `Enabled: GST ${rep.gstRate || 0}%` : "Disabled"];
+  });
+}
+
+function rupeeCols(ws, cols, fromRow, toRow) {
+  for (let r = fromRow; r <= toRow; r++) for (const c of cols) { const cell = ws[`${c}${r}`]; if (cell && typeof cell.v === "number") cell.z = '"₹"#,##0'; }
+}
 
 export function buildXlsx(rep) {
   const s = pendencySummary(rep.rows);
   const flats = flatSummary(rep.rows);
+  const platform = !!rep.platform;
   const wb = XLSX.utils.book_new();
+  const title = platform ? "RWA Sewa — Platform charge report" : "RWA Sewa — Complete dues report";
 
   // Sheet 1: one line per flat.
-  const sumHead = [["RWA Sewa — Dues summary"], ["Society", rep.society || ""], ["Total due", s.total], ["Pending period", s.period || "No dues pending"], []];
-  const sumBody = flats.map(f => [f.flat, f.block || "", f.main ? "Yes" : "No", f.duration, f.total]);
-  const sumWs = XLSX.utils.aoa_to_sheet([...sumHead, ["Flat No.", "Block", "Main", "Due Duration", "Total Due"], ...sumBody, ["Total", "", "", "", s.total]]);
-  sumWs["!cols"] = [12, 10, 8, 40, 14].map(w => ({ wch: w }));
-  for (let r = sumHead.length + 2; r <= sumHead.length + 1 + sumBody.length + 1; r++) {
-    const c = sumWs[`E${r}`]; if (c && typeof c.v === "number") c.z = '"₹"#,##0';
-  }
-  if (sumWs["B3"]) sumWs["B3"].z = '"₹"#,##0';
+  const sumHead = [[platform ? "RWA Sewa — Platform charge report" : "RWA Sewa — Dues summary"], ["Society", rep.society || ""], ["Total payable", s.total], ["Pending period", s.period || "No dues pending"], []];
+  const sumTable = [["Flat No.", "Block", "Category", "Main", "Due duration", "Penalty", "Total payable"],
+    ...flats.map(f => [f.flat, f.block || "", f.category || "", f.main ? "Yes" : "No", f.duration, f.penalty || 0, f.total]),
+    ["Total", "", "", "", "", flats.reduce((t, f) => t + (f.penalty || 0), 0), s.total]];
+  const sumWs = XLSX.utils.aoa_to_sheet([...sumHead, ...sumTable]);
+  sumWs["!cols"] = [12, 10, 12, 8, 40, 12, 16].map(w => ({ wch: w }));
+  rupeeCols(sumWs, ["F", "G"], sumHead.length + 1, sumHead.length + sumTable.length);
+  rupeeCols(sumWs, ["B"], 3, 3);
   XLSX.utils.book_append_sheet(wb, sumWs, "Summary");
 
-  // Sheet 2: every due, paid and unpaid.
-  const head = [
-    ["RWA Sewa — Complete dues report"],
-    ["Society", rep.society || ""],
-    ["Pending period", s.period || "No dues pending"],
-    ["Total pending", s.total],
-    ["Flats", [...new Set(rep.rows.map(r => r.flat))].join(", ")],
-    ["Generated", dayMonthYear(rep.generatedAt?.slice(0, 10))],
-    [],
-    COLS,
-  ];
-  const body = rep.rows.map(rowValues);
-  const ws = XLSX.utils.aoa_to_sheet([...head, ...body]);
-  ws["!cols"] = [14, 10, 8, 12, 12, 13, 12, 12, 12, 12, 14].map(w => ({ wch: w }));
-  const first = head.length + 1;
-  for (let r = first; r <= first + body.length; r++) {
-    for (const c of ["G", "H", "I"]) {
-      const cell = ws[`${c}${r}`];
-      if (cell && typeof cell.v === "number") cell.z = '"₹"#,##0';
-    }
-  }
-  if (ws["B4"]) ws["B4"].z = '"₹"#,##0';
+  // Sheet 2: every due, paid and unpaid, with serial numbers and a heading per flat.
+  const det = buildDetail(rep.rows, platform);
+  const head = [[title], ["Society", rep.society || ""], ["Pending period", s.period || "No dues pending"], ["Total payable", s.total],
+    ["Flats", [...new Set(rep.rows.map(r => r.flat))].join(", ")], ["Generated", dayMonthYear(rep.generatedAt?.slice(0, 10))], []];
+  const detail = buildDetail(rep.rows, platform, (n) => n);
+  const body = detail.body.map(r => (r.group !== undefined ? [r.group] : r));
+  const ws = XLSX.utils.aoa_to_sheet([...head, detail.head, ...body, detail.foot]);
+  ws["!cols"] = [8, 12, 12, 12, 12, 10, 12, 12, 12, 14, ...(platform ? [14, 12] : []), 10, 12].map(w => ({ wch: w }));
+  const first = head.length + 2, last = head.length + 1 + body.length + 1;
+  const money = ["E", "F", "G", "H", "I", "J", ...(platform ? ["K", "L"] : [])];
+  rupeeCols(ws, money, first, last);
+  rupeeCols(ws, ["B"], 4, 4);
   XLSX.utils.book_append_sheet(wb, ws, "Dues");
+
+  // Sheet 3: charges applied (penalty and GST, enabled or disabled).
+  const terms = [["RWA Sewa — Charges applied"], ["Society", rep.society || ""], ["GST rate", `${rep.gstRate || 0}%`],
+    ["Dues issued on", "1st of each month"], ["Pay by", "15th of each month"], [],
+    ["Category", "Penalty on delay", "GST"], ...termsRows(rep)];
+  if (platform) terms.push([], ["Platform charge", `${rep.platformPercent || 0}% of the base amount, with GST where enabled`, `Total ${detail.sum.platform + detail.sum.platformGst}`]);
+  const tws = XLSX.utils.aoa_to_sheet(terms);
+  tws["!cols"] = [16, 80, 20].map(w => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, tws, "Charges");
   return wb;
 }
+
 export function downloadXlsx(rep) {
   XLSX.writeFile(buildXlsx(rep), `rwa-dues-report-${fileStamp()}.xlsx`);
 }
@@ -84,7 +120,7 @@ export function flatSummary(rows) {
   return [...byFlat.values()]
     .map(f => {
       const s = pendencySummary(f.open);
-      return { flat: f.flat, block: f.block, category: f.category, main: f.main, total: s.total, count: s.count, duration: s.count ? `${s.period} (${s.count} ${s.count === 1 ? "due" : "dues"})` : "No dues" };
+      return { flat: f.flat, block: f.block, category: f.category, main: f.main, total: s.total, penalty: f.open.reduce((t, r) => t + Number(r.penalty || 0), 0), count: s.count, duration: s.count ? `${s.period} (${s.count} ${s.count === 1 ? "due" : "dues"})` : "No dues" };
     })
     .sort((a, b) => Number(b.main) - Number(a.main) || a.flat.localeCompare(b.flat));
 }
@@ -160,8 +196,6 @@ export async function buildPdf(rep) {
   const flats = flatSummary(rep.rows);
   const soc = rep.soc || {};
   const st = rep.statement || { no: "", issued: rep.generatedAt, owner: "", flats: [] };
-  const hasDueDate = rep.rows.some(r => r.dueDate);
-  const hasReceipt = rep.rows.some(r => r.receiptNo);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const F = await loadPdfFonts(doc);
   const SYM = F === "DejaVu" ? "₹" : "Rs.";
@@ -185,7 +219,7 @@ export async function buildPdf(rep) {
   const contact = [soc.officePhone && `Ph: ${soc.officePhone}`, soc.officeEmail].filter(Boolean).join("  ·  ");
   if (contact) doc.text(contact, 41, 26);
   doc.setFont(F, "bold"); doc.setFontSize(13);
-  doc.text("STATEMENT OF DUES", RIGHT, 13, { align: "right" });
+  doc.text(rep.platform ? "PLATFORM CHARGE REPORT" : "STATEMENT OF DUES", RIGHT, 13, { align: "right" });
   doc.setFont(F, "normal"); doc.setFontSize(9);
   doc.text(`No. ${st.no || "—"}`, RIGHT, 19, { align: "right" });
   doc.text(`Date: ${issuedDate}`, RIGHT, 24, { align: "right" });
@@ -236,37 +270,66 @@ export async function buildPdf(rep) {
   const bodyStyle = { fontSize: 8.5, cellPadding: 2, textColor: INK, font: F };
   autoTable(doc, {
     startY: 92,
-    head: [["Flat No.", "Block", "Category", "Due duration", "Total due"]],
-    body: flats.map(f => [f.flat + (f.main ? " (main)" : ""), f.block || "—", f.category || "—", f.duration, money(f.total)]),
-    styles: bodyStyle, headStyles: headStyle, alternateRowStyles: { fillColor: [247, 250, 249] },
-    columnStyles: { 4: { halign: "right", fontStyle: "bold" } },
+    head: [["Flat No.", "Block", "Category", "Due duration", "Penalty", "Total due"]],
+    body: flats.map(f => [f.flat + (f.main ? " (main)" : ""), f.block || "—", f.category || "—", f.duration, money(f.penalty || 0), money(f.total)]),
+    styles: { ...bodyStyle, halign: "center" }, headStyles: { ...headStyle, halign: "center" }, alternateRowStyles: { fillColor: [247, 250, 249] },
+    columnStyles: { 5: { fontStyle: "bold" } },
     margin: { left: M, right: M },
   });
 
-  const detailHead = ["Flat", "Month", ...(hasDueDate ? ["Due date"] : []), "Amount", "Paid", "Balance", "Status", ...(hasReceipt ? ["Receipt no."] : [])];
-  const detailBody = rep.rows.map(r => {
-    const cells = [r.flat, r.month || "—", ...(hasDueDate ? [dayMonthYear(r.dueDate) || "—"] : []), money(r.amount), money(r.paid), money(r.balance), r.status || "", ...(hasReceipt ? [r.receiptNo || "—"] : [])];
-    return cells;
-  });
-  const numCols = {};
-  const idxAmt = detailHead.indexOf("Amount"), idxPaid = detailHead.indexOf("Paid"), idxBal = detailHead.indexOf("Balance");
-  numCols[idxAmt] = { halign: "right" }; numCols[idxPaid] = { halign: "right" }; numCols[idxBal] = { halign: "right", fontStyle: "bold" };
+  // Dues detail: serial numbers, a heading line per flat instead of a flat column, every cell centred.
+  // Amounts in the table are plain numbers (the heading says ₹) so they fit on one line.
+  const shortDate = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : "");
+  const det = buildDetail(rep.rows, !!rep.platform, (n) => inr(n), shortDate);
+  const shortHead = { "S. No.": "No.", "Base amount": "Base", "Platform charge": "Platform", "Platform GST": "Plat. GST", "Receipt No.": "Receipt" };
+  det.head = det.head.map(h => shortHead[h] || h);
+  // Column widths (mm, scaled to the page width) so dates and amounts stay on one line.
+  const baseW = { "No.": 12, "Month": 15, "Issued": 17, "Due date": 17, "Base": 14, "GST": 12, "Paid": 13, "Balance": 16, "Penalty": 15, "Payable": 16, "Platform": 18, "Plat. GST": 14, "Status": 16, "Receipt": 17 };
+  const widths = det.head.map(h => baseW[h] || 14);
+  const widthTotal = widths.reduce((a, b) => a + b, 0);
+  const detCols = Object.fromEntries(widths.map((w, i) => [i, { cellWidth: (w * (RIGHT - M)) / widthTotal }]));
+  const detBody = det.body.map(r => (r.group !== undefined
+    ? [{ content: r.group, colSpan: det.head.length, styles: { fontStyle: "bold", halign: "left", fillColor: [232, 242, 240], textColor: TEAL } }]
+    : r));
   doc.setFont(F, "bold"); doc.setFontSize(10); doc.setTextColor(...TEAL);
-  doc.text("Dues detail", M, doc.lastAutoTable.finalY + 9);
+  doc.text("Dues detail (amounts in ₹)", M, doc.lastAutoTable.finalY + 9);
   autoTable(doc, {
     startY: doc.lastAutoTable.finalY + 12,
-    head: [detailHead],
-    body: detailBody,
-    styles: { ...bodyStyle, fontSize: 8, cellPadding: 1.8 },
-    headStyles: headStyle, alternateRowStyles: { fillColor: [247, 250, 249] },
-    columnStyles: numCols,
-    foot: [["Total", ...Array(detailHead.length - 2).fill(""), money(s.total)]],
-    footStyles: { fillColor: [232, 242, 240], textColor: TEAL, fontStyle: "bold" },
+    head: [det.head],
+    body: detBody,
+    styles: { ...bodyStyle, fontSize: 7, cellPadding: 1.2, halign: "center", overflow: "linebreak" },
+    headStyles: { ...headStyle, halign: "center", fontSize: 7 },
+    columnStyles: detCols,
+    alternateRowStyles: { fillColor: [247, 250, 249] },
+    foot: [det.foot],
+    footStyles: { fillColor: [232, 242, 240], textColor: TEAL, fontStyle: "bold", halign: "center" },
     margin: { left: M, right: M },
   });
 
+  // Charges applied: penalty and GST per category, enabled or disabled.
+  let cy = doc.lastAutoTable.finalY + 9;
+  if (cy > 282 - 50) { doc.addPage(); cy = 20; }
+  doc.setFont(F, "bold"); doc.setFontSize(10); doc.setTextColor(...TEAL);
+  doc.text("Charges applied", M, cy);
+  autoTable(doc, {
+    startY: cy + 3,
+    head: [["Category", "Penalty on delay", "GST"]],
+    body: termsRows(rep),
+    styles: { ...bodyStyle, fontSize: 7.5, cellPadding: 1.5, halign: "center" },
+    headStyles: { ...headStyle, halign: "center" },
+    margin: { left: M, right: M },
+  });
+  if (rep.platform) {
+    doc.setFont(F, "normal"); doc.setFontSize(8); doc.setTextColor(...INK);
+    doc.text(`Platform charge: ${rep.platformPercent || 0}% of the base amount, with GST where enabled. Total ${money(det.sum.platform + det.sum.platformGst)}.`, M, doc.lastAutoTable.finalY + 6, { maxWidth: RIGHT - M });
+  }
+  doc.setFont(F, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+  const noteY = doc.lastAutoTable.finalY + (rep.platform ? 11 : 6);
+  doc.text("Dues are issued on the 1st of each month and must be paid by the 15th. A penalty, where enabled, starts the day after the 15th.", M, noteY, { maxWidth: RIGHT - M });
+  const belowNotes = noteY + 8;
+
   // Amount in words and the signature block
-  let y = doc.lastAutoTable.finalY + 8;
+  let y = Math.max(belowNotes, doc.lastAutoTable.finalY + 8);
   if (y > 282 - 60) { doc.addPage(); y = 20; }
   doc.setFont(F, "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
   doc.text("Amount in words:", M, y);
