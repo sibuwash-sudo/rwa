@@ -1085,6 +1085,13 @@ test("platform charge: only the super admin sets it and sees the platform report
   assert.equal(rep.status, 200);
   assert.equal(rep.data.platform, true);
   assert.equal(rep.data.platformPercent, 5);
+  // The platform report carries the same statement details as the owner's: number, fingerprint and QR token.
+  assert.match(rep.data.statement.no, /^RWA\/FY\d{4}-\d{2}\/\d{4}$/, "statement number");
+  assert.equal(typeof rep.data.statement.fingerprint, "string");
+  assert.ok(rep.data.statement.fingerprint.length === 16, "fingerprint");
+  assert.equal(typeof rep.data.verifyToken, "string", "QR token");
+  const ownerTotal = rep.data.rows.reduce((t, r) => t + r.payable, 0);
+  assert.equal(rep.data.statement.total, ownerTotal, "the statement total is the owner-visible total, without the platform charge");
   const ownerReport = await owner.req("GET", "/api/my-dues-report");
   assert.equal(ownerReport.status, 200);
   assert.equal(JSON.stringify(ownerReport.data).includes("platform"), false, "the owner's report never carries the platform charge");
