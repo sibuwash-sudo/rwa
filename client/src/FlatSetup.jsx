@@ -64,9 +64,10 @@ export default function FlatSetup({ onError }) {
         <div className="actions">
           {types.length === 0 && <span className="meta">No types yet.</span>}
           {types.map(t => (
-            <span key={t.id} className="pill">{t.name}{" "}
-              <button type="button" className="btn small secondary" aria-label={`Remove ${t.name}`}
-                onClick={() => { if (window.confirm(`Remove the flat type "${t.name}"?`)) run(() => api.deleteFlatType(t.id), `${t.name} removed.`); }}>Remove</button>
+            <span key={t.id} className="chip">
+              <span className="chip-text">{t.name}</span>
+              <button type="button" className="chip-remove" aria-label={`Remove ${t.name}`} title={`Remove ${t.name}`}
+                onClick={() => { if (window.confirm(`Remove the flat type "${t.name}"?`)) run(() => api.deleteFlatType(t.id), `${t.name} removed.`); }}>×</button>
             </span>
           ))}
         </div>
@@ -111,8 +112,8 @@ export default function FlatSetup({ onError }) {
                 {floorsOf(b.id).map(fl => (
                   <span key={fl.id} className="chip">
                     <span className="chip-text">{/^\d+$/.test(fl.label) ? `Floor ${fl.label}` : fl.label}</span>
-                    <button type="button" className="chip-remove" aria-label={`Remove floor ${fl.label} of ${b.name}`}
-                      onClick={() => { if (window.confirm(`Remove floor ${fl.label} of ${b.name}?`)) run(() => api.deleteFloor(fl.id), `Floor ${fl.label} removed.`); }}>Remove</button>
+                    <button type="button" className="chip-remove" aria-label={`Remove floor ${fl.label} of ${b.name}`} title={`Remove floor ${fl.label}`}
+                      onClick={() => { if (window.confirm(`Remove floor ${fl.label} of ${b.name}?`)) run(() => api.deleteFloor(fl.id), `Floor ${fl.label} removed.`); }}>×</button>
                   </span>
                 ))}
                 {floorsOf(b.id).length === 0 && <span className="meta">No floors yet.</span>}

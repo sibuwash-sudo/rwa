@@ -429,5 +429,6 @@ img.logo-mark { object-fit: cover; padding: 0; font-size: 0; }
 .floor-label { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
 .chip-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 12px; border-radius: 999px; background: #f1f5f4; border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--teal-dark); }
-.chip-remove { border: 0; background: transparent; color: var(--red); font: inherit; font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 999px; cursor: pointer; }
-.chip-remove:hover { background: var(--red-soft); }
+.chip-remove { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 18px; line-height: 1; width: 24px; height: 24px; padding: 0; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.chip-remove:hover { background: var(--red-soft); color: var(--red); }
+.chip-remove:focus-visible { outline: none; box-shadow: var(--focus); }
