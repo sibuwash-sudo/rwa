@@ -33,7 +33,8 @@ const GROUPS = [
     { label: "Gate / Visitors", tab: "Gate / Visitors" },
   ] },
   { heading: "Accounts", items: [
-    { label: "Dues & receipts", tab: "Flats & Dues", anchor: "dues-receipts", badge: "dues", needs: "dues.read.all" },
+    // Committee sees every flat's dues; an owner or family member sees their own flat's dues (the server filters).
+    { label: "Dues & receipts", tab: "Flats & Dues", anchor: "dues-receipts", badge: "dues", needsAny: ["dues.read.all", "dues.read.own"] },
     { label: "Maintenance rates", tab: "Flats & Dues", anchor: "maintenance-rates", needs: "dues.read.all" },
     { label: "Export CSV", tab: "Flats & Dues", anchor: "export-csv", needs: "dues.read.all" },
   ] },
@@ -56,6 +57,7 @@ export default function SideNav({ tabs, tab, target, go, can, badges = {}, actio
     if (item.tab && !tabs.includes(item.tab)) return false;
     if (item.tab === "Complaints" && !COMPLAINTS_ENABLED) return false;
     if (item.tab === "Notices" && !NOTICES_ENABLED) return false;
+    if (item.needsAny) return item.needsAny.some(p => can(p));
     return !item.needs || can(item.needs);
   };
   // Highlight: a section item is active only while its tab is open and it was the last one picked.
